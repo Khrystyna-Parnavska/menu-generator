@@ -1,0 +1,2 @@
+ALTER TABLE  `Shopping_list`
+    MODIFY `user_id` BIGINT UNSIGNED NOT NULL;

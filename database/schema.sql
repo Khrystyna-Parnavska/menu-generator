@@ -151,7 +151,7 @@ CREATE TABLE `Recipes`(
 CREATE TABLE `Shopping_list`(
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `name` VARCHAR(255) NOT NULL DEFAULT 'My Shopping List',
-    `user_id` BIGINT UNSIGNED NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
     `menu_id` BIGINT UNSIGNED NULL,
     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -165,7 +165,9 @@ CREATE TABLE `Shopping_list_ingredients`(
     `measure` DECIMAL(6,2) UNSIGNED NOT NULL,
     `units` TEXT NOT NULL,
     `price` DECIMAL(10,2) UNSIGNED NULL,
-    `if_checked` BOOLEAN DEFAULT FALSE
+    `if_checked` BOOLEAN DEFAULT FALSE,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE Shopping_list_shares (
