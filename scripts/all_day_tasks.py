@@ -1,27 +1,16 @@
 import sys
 import os
-from datetime import datetime
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 if script_dir not in sys.path:
     sys.path.append(script_dir)
 
 from database.models import BaseModel 
-from app import app, mail, local_time_to_utc_range
+from app import app, mail, local_time_to_utc_range_now, send_email
 from flask_mail import Message
 
 db_model = BaseModel('Recipes') 
 user_model = BaseModel('Users')
-
-
-def send_email(to, subject, body):
-    try:
-        msg = Message(subject, sender=app.config['MAIL_USERNAME'], recipients=[to])
-        msg.body = body
-        mail.send(msg)
-        print(f"Email sent to {to}: {subject}")
-    except Exception as e:
-        print(f"Mail error: {e}")
 
 
 def handle_reminders_and_journals():         
@@ -31,7 +20,7 @@ def handle_reminders_and_journals():
             user_id = user['id']
             user_tz = user.get('timezone') or user.get('time_zone') or 'UTC'
 
-            _, _, local_now = local_time_to_utc_range(user_tz, return_now=True)
+            _, _, local_now = local_time_to_utc_range_now(user_tz, return_now=True)
 
             # --- PART 1: MEAL REMINDERS (15m before Prep + Cook starts) ---
             # Triggers when current time is 15 mins away from (Meal Time - Total Work Time)
