@@ -10,7 +10,7 @@ class BaseModel:
         self.columns = []
         self.fetch_column_names()
 
-    def fetch_column_names(self) -> None:
+    def fetch_column_names(self) -> list[str]:
         """Fetch column names once and close connection immediately."""
         db = create_connection()
         if db:
@@ -19,13 +19,17 @@ class BaseModel:
                 # We use a direct cursor here to keep the logic contained
                 cursor.execute(f"DESCRIBE {self.table_name}")
                 results = cursor.fetchall()
-                self.columns = [row['Field'] for row in results]
-            except Exception:
+                results = [row['Field'] for row in results]
+                
+            except Exception as ex:
+                print(f"Error while fetching column names for {self.table_name}: {ex}")
                 # Table might not exist yet during the very first run of setup_db.py
-                self.columns = []
+                results = []
             finally:
                 cursor.close()
                 db.close()
+        self.columns = results
+        return results
 
     def run_query(self, query, params:tuple = ()):
         """
@@ -48,7 +52,7 @@ class BaseModel:
                     results = cursor.lastrowid # int
                 return results
             except Exception as e:
-                print(f"Query Error: {e}")
+                print(f"Query Error ({self.table_name}): {e}     with params: {params}")
                 return None
             finally:
                 # print(f"query executed: {query}")
@@ -71,7 +75,7 @@ class BaseModel:
         query = f"DELETE FROM {self.table_name} WHERE id = %s"
         return self.run_query(query, (record_id,))
     
-    def insert(self, data: dict):
+    def insert(self, data: dict)-> int:
         """Insert a new record into the table."""
         columns = ', '.join(data.keys())
         placeholders = ', '.join(['%s'] * len(data))
@@ -79,13 +83,13 @@ class BaseModel:
         query = f"INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders})"
         return self.run_query(query, values)
     
-    def insert_many(self, data_list: list):
+    def insert_many(self, data_list: list[dict], fast: bool = False)-> list[int]:
         """Insert multiple records into the table."""
         new_ids = []
         for data in data_list:
-            if list(data.keys()) != self.columns[1:]:  # Exclude 'id'
+            if list(data.keys()) != self.columns[1:] and not fast:  # Exclude 'id'
                 print(f"Error: Data keys {list(data.keys())} do not match model columns {self.columns[1:]}")
-                return None
+                return []
             else:
                 columns = ', '.join(data_list[0].keys())
                 placeholders = ', '.join(['%s'] * len(data_list[0]))
@@ -101,26 +105,69 @@ class BaseModel:
         values = tuple(data.values()) + (record_id,)
         query = f"UPDATE {self.table_name} SET {set_clause} WHERE id = %s"
         return self.run_query(query, values)
-    
+
+    def update_with_where(self, where_clause: str, data: dict):
+        """Update a record by its ID.
+            where_clause must not contain where
+        """
+        set_clause = ', '.join([f"{key} = %s" for key in data.keys()])
+        query = f"UPDATE {self.table_name} SET {set_clause} WHERE {where_clause}"
+        return self.run_query(query, tuple(data.values()))
+
+    def update_many(self, params: list[tuple]):
+        """Update multiple records."""
+        conn = create_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.executemany(f"UPDATE {self.table_name} SET it = %s WHERE id = %s", params)
+            conn.commit()
+            print(f"Updated {cursor.rowcount} rows")
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+            conn.close()
+
     def select_by_id(self, record_id):
         """Retrieve a record by its ID."""
         query = f"SELECT * FROM {self.table_name} WHERE id = %s"
         results = self.run_query(query, (record_id,))
         return results[0] if results else None
     
-    def select_all(self):
+    def select_all(self, where='', params=()):
         """Retrieve all records from the table."""
-        query = f"SELECT * FROM {self.table_name}"
-        return self.run_query(query)
+        query = f"SELECT * FROM {self.table_name} {where}"
+        return self.run_query(query , params)
     
-    def filter_by(self, **conditions):
-        """Retrieve records matching given conditions."""
-        where_clause = ' AND '.join([f"{key} = %s" for key in conditions.keys()])
+    def select_columns(self, cols:list):
+        existing_columns = self.fetch_column_names()
+        table_name = self.table_name
+        if not existing_columns:
+            return None
+        print(existing_columns)
+        for col in cols:
+            if col not in existing_columns:
+                print(f"{col} does not exist in {table_name} table!")
+                cols.remove(col)
+        columns = ', '.join(cols)
+        query = f"SELECT {columns} FROM {table_name}"
+        return self.run_query(query)
+
+    def get_where_clause_from_dict(self, conditions:dict)->tuple[str,tuple]:
+        """Returns (where_clause, params)"""
+        conditions_str = ' AND '.join([f"{key} = %s" for key in conditions.keys()])
+        where_clause = 'WHERE ' + conditions_str
         values = tuple(conditions.values())
-        query = f"SELECT * FROM {self.table_name} WHERE {where_clause}"
+        return where_clause, values
+    
+    def filter_by(self, conditions:dict):
+        """Retrieve records matching given conditions."""
+        where_clause, values = self.get_where_clause_from_dict(conditions)
+        query = f"SELECT * FROM {self.table_name} {where_clause}"
         return self.run_query(query, values)
     
-    def populate_from_csv(self, file_path, table_name, delimiter=',', encoding='utf-8'):
+    def populate_from_csv(self, file_path, delimiter=',', encoding='utf-8'):
         """
         Reads a CSV and inserts data based on the columns 
         defined in the child class (e.g., self.columns).
@@ -128,14 +175,14 @@ class BaseModel:
         db = create_connection()
         if db:
             cursor = db.cursor()
-            cursor.execute(f"DESCRIBE {table_name}")
+            cursor.execute(f"DESCRIBE {self.table_name}")
             column_names = [col[0] for col in cursor.fetchall()]
-            print(f"Table '{table_name}' columns: {column_names}")
+            print(f"Table '{self.table_name}' columns: {column_names}")
         else:
             print("No database available.")
 
         try:
-            print(f"Importing data from {file_path} into {table_name}...")
+            print(f"Importing data from {file_path} into {self.table_name}...")
             with open(file_path, mode='r', encoding=encoding) as f:
                 reader = csv.DictReader(f, delimiter=delimiter)
                 # Clean headers to avoid hidden space issues
@@ -154,7 +201,7 @@ class BaseModel:
                 # 2. DYNAMICALLY BUILD THE SQL
                 columns_str = ", ".join(cols_to_use)
                 placeholders = ", ".join(["%s"] * len(cols_to_use))
-                sql = f"INSERT INTO {table_name} ({columns_str}) VALUES ({placeholders})"
+                sql = f"INSERT INTO {self.table_name} ({columns_str}) VALUES ({placeholders})"
 
                 rows_to_insert = []
                 for row in reader:
@@ -170,7 +217,7 @@ class BaseModel:
                 if rows_to_insert:
                     cursor.executemany(sql, rows_to_insert)
                     db.commit()
-                    print(f"✅ Successfully imported {len(rows_to_insert)} rows into {table_name}")
+                    print(f"✅ Successfully imported {len(rows_to_insert)} rows into {self.table_name}")
                     # print(f"Columns used: {cols_to_use}")
 
         except Exception as e:
