@@ -1,0 +1,11 @@
+ALTER TABLE `Shopping_list`
+ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL;
+  
+ALTER TABLE `Shopping_list_ingredients`
+ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL;
+  
+ALTER TABLE `Recipes`
+ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL;
+
+ALTER TABLE `Recipes_ingredients`
+ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL;
