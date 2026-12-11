@@ -1068,3 +1068,44 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     from { opacity: 0; transform: translateY(-10px); }
     to { opacity: 1; transform: translateY(0); }
 }
+/* --- Shopping list actions --- */
+.submit-btn.btn-save,
+.submit-btn.btn-pink {
+    width: 100%;
+    margin: 0;
+    padding: 13px 6px;
+    font-size: 0.95rem;
+    white-space: nowrap;
+}
+.submit-btn.btn-save {
+    background-color: #e0334c;
+    margin-top: 20px;
+}
+.action-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+}
+.action-wrapper {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.popup-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    width: 220px;
+    max-width: 80vw;
+    padding: 10px;
+    background: var(--bg-medium);
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.5);
+    box-sizing: border-box;
+    z-index: 100;
+}
+.popup-menu .input-field {
+    margin-bottom: 8px;
+    padding: 12px 15px;
+    font-size: 16px; /* stops iPhone from zooming in on focus */
+}

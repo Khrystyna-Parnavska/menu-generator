@@ -1,6 +1,7 @@
 from tracemalloc import start
 from urllib.parse import quote
 from database.models import BaseModel
+from shopping import check_user_is_creator, check_list_is_shared_with_user
 
 from flask import Flask, abort, flash, jsonify, render_template, redirect, url_for, request, session
 from flask_mail import Mail, Message
@@ -8,8 +9,7 @@ from flask_login import LoginManager, UserMixin, login_user, login_required, log
 from flask import make_response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-from apscheduler.schedulers.background import BackgroundScheduler
-from datetime import date, datetime, timedelta, time, timezone
+from datetime import datetime, timedelta, time, timezone
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from zoneinfo import ZoneInfo
@@ -22,7 +22,6 @@ from reportlab.lib import colors
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
-import atexit
 import random
 import re
 import os
@@ -46,7 +45,9 @@ shopping_list_model = BaseModel('Shopping_list')
 shopping_list_items_model = BaseModel('Shopping_list_ingredients')
 units_model = BaseModel('Units')
 feedback_model = BaseModel('Feedback')
-
+ingredients_categories_map = BaseModel('Ingredients_categories_map')
+languages_model = BaseModel('Languages')
+ingredients_model = BaseModel('Ingredients')
 
 app = Flask(__name__)
 
@@ -86,6 +87,16 @@ def load_user(user_id):
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+
+def send_email(to, subject, body):
+    try:
+        msg = Message(subject, sender=app.config['MAIL_USERNAME'], recipients=[to])
+        msg.body = body
+        mail.send(msg)
+        print(f"Email sent to {to}: {subject}")
+    except Exception as e:
+        print(f"Mail error: {e}")
 
 
 def consolidate_by_ingredient(rows, ingredient_densities=None):
@@ -246,11 +257,11 @@ def send_welcome_email(user_email, user_name):
 
 def clean_menu_draft(user_id):
     user_tz = users_model.select_by_id(user_id)['timezone'] or 'UTC'
-    current_date = local_time_to_utc_range(user_tz, return_now=True)[2].date()  # Get current local date in user's timezone
-    unfinished_menu = menu_model.run_query("SELECT * FROM Menus WHERE user_id = %s AND DATE(created_at) = %s AND submitted_at IS NULL", (user_id, current_date))
+    current_date = local_time_to_utc_range_now(user_tz, return_now=True)[2].date()  # Get current local date in user's timezone
+    unfinished_menu = menu_model.run_query("SELECT * FROM Menus WHERE user_id = %s AND DATE(created_at) = %s AND submitted_at IS NULL AND deleted_at IS NULL", (user_id, current_date))
     if unfinished_menu:
         menu_id = unfinished_menu[0]['id']
-        menu_model.run_query("DELETE FROM Menus WHERE id = %s", (menu_id,))
+        menu_model.update(menu_id,{'deleted_at':datetime.utcnow()})
 
 
 def match_meal_to_recipe(meal_id:int, cols)->str:
@@ -267,7 +278,10 @@ def get_calendar_link(meal_id, menu_id):
                  FROM Menu_meals mm
                  JOIN Recipes r ON mm.recipe_id = r.id
                  JOIN Menus m ON mm.menu_id = m.id
-                 WHERE mm.meal_id = %s AND mm.menu_id = %s"""
+                 WHERE mm.meal_id = %s 
+                 AND mm.menu_id = %s 
+                 AND mm.deleted_at IS NULL  
+                 AND m.deleted_at IS NULL"""
         result = recipe_model.run_query(query, (meal_id, menu_id))
         if not result:
             return redirect(url_for('menu'))
@@ -385,7 +399,7 @@ def fetch_recipe_form_and_update_db(operation_type:str, recipe_id=None, source_i
             UPDATE Recipes
             SET name=%s, country_id=%s, category_id=%s, n_portions=%s,
                 prep_time=%s, cooking_time=%s, instructions=%s, area=%s, thumb=%s, source_id=%s
-            WHERE id=%s
+            WHERE id=%s AND deleted_at IS NULL
         """
 
         recipe_model.run_query(recipe_query, (name, country_id, cat_id, n_portions,
@@ -426,14 +440,15 @@ def fetch_recipe_form_and_update_db(operation_type:str, recipe_id=None, source_i
     ing_prep_notes = request.form.getlist('ing_prep_notes[]')
 
     # Clear existing ingredients for this recipe
-    recipe_ingredients_model.run_query("DELETE FROM Recipes_ingredients WHERE recipe_id=%s", (new_recipe_id,))
+    ri_clause = F"recipe_id={new_recipe_id}"
+    recipe_ingredients_model.update_with_where(ri_clause, {'deleted_at':datetime.utcnow()})
 
     for i in range(len(ing_names)):
         name = ing_names[i].strip().title()
         if not name: continue
 
         # 1. Check if ingredient already exists
-        existing = ing_model.run_query("SELECT id FROM Ingredients WHERE name = %s", (name,))
+        existing = ing_model.run_query("SELECT id FROM Ingredients WHERE name = %s AND deleted_at IS NULL", (name,))
 
         if existing:
             ing_id = existing[0]['id']
@@ -450,14 +465,17 @@ def fetch_recipe_form_and_update_db(operation_type:str, recipe_id=None, source_i
     if return_new_recipe_id:
         return new_recipe_id
 
-def clear_drafts_at_midnight():
-    scheduler = BackgroundScheduler()
-    scheduler.add_job(func=clean_menu_draft, trigger='cron', hour=0, minute=0)
-    scheduler.start()
-    atexit.register(lambda: scheduler.shutdown())
 
+def utc_to_local_time(utc_dt, user_timezone):
+    '''This function converts a UTC datetime to the user's local timezone.
+    utc_dt: The UTC datetime to convert.
+    user_timezone: The timezone string (e.g., 'Europe/Stockholm') for the user's local time.
+    Returns the corresponding local datetime in the user's timezone.'''
+    user_tz = ZoneInfo(user_timezone)
+    return utc_dt.astimezone(user_tz)
+    
 
-def local_time_to_utc_range(user_timezone= None, return_now=False)->tuple:
+def local_time_to_utc_range_now(user_timezone= None, return_now=False)->tuple:
     '''This function takes a user's timezone as input and returns the corresponding UTC start and end datetimes for the current local day in that timezone.
     user_timezone: The timezone string (e.g., 'Europe/Stockholm') for which to calculate the local day range.
     If None, it will fetch the timezone from the database based on the current user.
@@ -487,7 +505,7 @@ def generate_meal(meal_id, return_recipe_list=False)->list[dict]:
     database that matches that meal type.
     Returns a single recipe dictionary in a list if return_recipe_list is False, or a list of matching recipes if return_recipe_list is True.'''
     col = match_meal_to_recipe(meal_id, recipe_model.columns)
-    list_recipes = recipe_model.run_query(f"SELECT * FROM Recipes WHERE {col} = %s", (1,))
+    list_recipes = recipe_model.run_query(f"SELECT * FROM Recipes WHERE {col} = %s AND deleted_at IS NULL", (1,))
     if return_recipe_list:
         return list_recipes
     recipe = random.choice(list_recipes)
@@ -548,13 +566,14 @@ def fetch_today_menu()->tuple:
     Returns a tuple containing the list of meals for today's menu, the menu_id if it exists, and a success message if the menu has already been submitted.'''
     user_timezone = request.form.get('user_timezone', users_model.select_by_id(current_user.id)['timezone'] or 'UTC')
 
-    start_utc, end_utc, now_local = local_time_to_utc_range(user_timezone, return_now=True)
+    start_utc, end_utc, now_local = local_time_to_utc_range_now(user_timezone, return_now=True)
     print(f'local start: {start_utc}, local end: {end_utc}, now_local: {now_local}')
 
     query_today = """
         SELECT *, DATE(created_at) as created_date FROM Menus
         WHERE user_id = %s
         AND created_at BETWEEN %s AND %s
+        AND deleted_at IS NULL
         ORDER BY created_at DESC
         LIMIT 1
     """
@@ -577,7 +596,8 @@ def fetch_today_menu()->tuple:
             FROM Menu_meals mm
             JOIN Recipes r ON mm.recipe_id = r.id
             JOIN Meals m ON mm.meal_id = m.id
-            WHERE mm.menu_id = %s
+            WHERE mm.menu_id = %s 
+            AND mm.deleted_at IS NULL
         """
         draft_meals = menu_meals_model.run_query(query_meals, (menu_id,))
 
@@ -591,6 +611,7 @@ def fetch_menu_by_date(user_id, menu_date):
         SELECT *, DATE(created_at) as created_date FROM Menus
         WHERE user_id = %s
         AND DATE(menu_date) = %s
+        AND deleted_at IS NULL
         ORDER BY created_at DESC
         LIMIT 1
     """
@@ -606,6 +627,7 @@ def fetch_favorites(user_id, return_ids_only=False):
         FROM Recipes r
         JOIN User_favorite_recipes f ON r.id = f.recipe_id
         WHERE f.user_id = %s
+        AND r.deleted_at IS NULL AND f.deleted_at IS NULL
     """
     results = favorites_recipes_model.run_query(query, (user_id,))
     print(f"Fetched {len(results)} favorite recipes for user_id {user_id}.")
@@ -634,6 +656,7 @@ def menu():
         SELECT id, menu_date
         FROM Menus
         WHERE user_id = %s AND submitted_at IS NULL
+        AND deleted_at IS NULL
         ORDER BY menu_date ASC
     """
     db_drafts = menu_model.run_query(query_drafts, (current_user.id,))
@@ -646,13 +669,18 @@ def menu():
 
         # 3. Fetch the meals for this specific draft ID
         query_meals = """
-            SELECT mm.*, r.name as recipe_name, m.name as meal_type
-            FROM Menu_meals mm
-            JOIN Recipes r ON mm.recipe_id = r.id
-            JOIN Meals m ON mm.meal_id = m.id
-            WHERE mm.menu_id = %s
-            ORDER BY mm.meal_time ASC
-        """
+                    SELECT m.id AS menu_id,
+                        mm.*, r.name AS recipe_name, ml.name AS meal_type
+                    FROM Menus m
+                    LEFT JOIN (
+                        Menu_meals mm
+                        JOIN Recipes r ON mm.recipe_id = r.id
+                        JOIN Meals ml  ON mm.meal_id = ml.id AND mm.deleted_at IS NULL
+                    ) ON mm.menu_id = m.id
+                    WHERE m.id = %s
+                    AND m.deleted_at IS NULL
+                    ORDER BY mm.meal_time ASC
+                """
         meals = menu_meals_model.run_query(query_meals, (m_id,))
 
         # 4. Format time (HH:MM) for the HTML time input
@@ -675,7 +703,6 @@ def menu():
 def init_plan():
     # 1. Get the list of names from the checkboxes
     selected_names = request.form.getlist('meals')
-    print(f"Selected meal types: {selected_names}")
     user_time_zone = request.form.get('user_timezone', 'UTC')
     start_date = request.form.get('start_date')
     duration_days = request.form.get('duration_days')
@@ -688,8 +715,9 @@ def init_plan():
     last_valid_date = current_date + timedelta(days=7)
     n_menus_in_range = menu_model.run_query("""
                                                 SELECT COUNT(*) as count FROM Menus
-                                                WHERE user_id = %s AND menu_date > %s
-                                            """, (current_user.id, current_date))[0]['count']
+                                                WHERE user_id = %s AND menu_date > %s AND deleted_at IS NULL
+                                            """, (current_user.id, current_date))
+    n_menus_in_range = n_menus_in_range[0]['count'] if n_menus_in_range else 0
     if not start_date:
         error_message="Please select a start date!"
         return render_template('menu.html', error=error_message, all_meals=meals_from_db)
@@ -727,6 +755,9 @@ def init_plan():
                 JOIN Recipes r ON mm.recipe_id = r.id
                 JOIN Meals m ON mm.meal_id = m.id
                 WHERE mm.menu_id = %s
+                AND mm.deleted_at IS NULL
+                AND m.deleted_at IS NULL
+
             """
             menu_meals = menu_meals_model.run_query(query_meals, (menu_id,))
             flash(f"Menu for {current_date} already exists and has been loaded.", "info")
@@ -772,7 +803,7 @@ def regenerate_meal(meal_id):
         return redirect(url_for('menu'))
 
     # 1. Fetch current meal to get its existing time
-    query = "SELECT meal_time, meal_id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s"
+    query = "SELECT meal_time, meal_id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
     current_meal_data = menu_meals_model.run_query(query, (menu_id, meal_id))
 
     if not current_meal_data:
@@ -792,7 +823,7 @@ def regenerate_meal(meal_id):
                     meal_time = %s,
                     regenerated_times = regenerated_times + 1,
                     if_picked_manually = 0
-                WHERE menu_id = %s AND meal_id = %s
+                WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
             menu_meals_model.run_query(update_query, (
                 new_recipe[0]['id'],
@@ -813,7 +844,7 @@ def regenerate_meal(meal_id):
 @login_required
 def regenerate_full_menu(menu_id):
     # 1. Fetch all meal slots currently in this draft
-    query = "SELECT meal_id FROM Menu_meals WHERE menu_id = %s"
+    query = "SELECT meal_id FROM Menu_meals WHERE menu_id = %s AND deleted_at IS NULL"
     current_meals = menu_meals_model.run_query(query, (menu_id,))
 
     if not current_meals:
@@ -831,7 +862,7 @@ def regenerate_full_menu(menu_id):
                 SET recipe_id = %s,
                     regenerated_times = regenerated_times + 1,
                     if_picked_manually = 0
-                WHERE menu_id = %s AND meal_id = %s
+                WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
             menu_meals_model.run_query(update_query, (new_recipe[0]['id'], menu_id, db_meal_id))
 
@@ -847,7 +878,7 @@ def submit_final_menu():
     meal_count = int(request.form.get('meal_count', 0))
 
     # 2. Check if already submitted
-    menu_data = menu_model.run_query("SELECT submitted_at FROM Menus WHERE id = %s", (menu_id,))
+    menu_data = menu_model.run_query("SELECT submitted_at FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
     if not menu_data:
         return redirect(url_for('menu'))
 
@@ -863,7 +894,7 @@ def submit_final_menu():
             update_query = """
                 UPDATE Menu_meals
                 SET meal_time = %s
-                WHERE menu_id = %s AND meal_id = %s
+                WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
             menu_meals_model.run_query(update_query, (m_time, menu_id, m_id))
 
@@ -884,21 +915,43 @@ def submit_final_menu():
 @app.route('/delete-menu/<int:menu_id>', methods=['GET', 'POST'])
 @login_required
 def delete_menu(menu_id):
-    menu_meals_model.run_query("DELETE FROM Menu_meals WHERE menu_id = %s", (menu_id,))
-    shopping_list_items_model.run_query("DELETE FROM Shopping_list_ingredients WHERE shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL))", (current_user.id,))
-    shopping_list_model.run_query("DELETE FROM Shopping_list WHERE menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL)", (current_user.id,))
-    menu_model.run_query("DELETE FROM Menus WHERE id = %s", (menu_id,))
+    data = {'deleted_at': datetime.utcnow()}
+
+    where_clause_mm = f"menu_id = {menu_id}"
+    menu_meals_model.update_with_where(where_clause_mm, data)
+
+    where_clause_sli = f"""shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
+                                                                            IN (SELECT id FROM Menus WHERE user_id = {current_user.id} 
+                                                                                                        AND submitted_at IS NULL))"""
+    shopping_list_items_model.update_with_where(where_clause_sli, data)
+
+    where_clause_sl = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user.id} 
+                                                                AND submitted_at IS NULL)"""
+    shopping_list_model.update_with_where(where_clause_sl, data)
+
+    menu_model.update(menu_id, data)
     return redirect(url_for('menu'))
 
 @app.route('/delete-all_drafts', methods=['GET', 'POST'])
 @login_required
 def delete_all_drafts():
     current_user_id = current_user.id
+    data = {'deleted_at':datetime.utcnow()}
 
-    menu_meals_model.run_query("DELETE FROM Menu_meals WHERE menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL)", (current_user_id,))
-    shopping_list_items_model.run_query("DELETE FROM Shopping_list_ingredients WHERE shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL))", (current_user_id,))
-    shopping_list_model.run_query("DELETE FROM Shopping_list WHERE menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL)", (current_user_id,))
-    menu_model.run_query("DELETE FROM Menus WHERE user_id = %s AND submitted_at IS NULL", (current_user_id,))
+    mm_clause = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user_id} AND submitted_at IS NULL)"""
+    menu_meals_model.update_with_where(mm_clause, data)
+
+    sli_clase = f"""shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
+                                                                    IN (SELECT id FROM Menus WHERE user_id = {current_user_id} 
+                                                                                                AND submitted_at IS NULL))"""
+    shopping_list_items_model.update_with_where(sli_clase, data)
+
+    sl_clause = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user_id}
+                                                        AND submitted_at IS NULL)"""
+    shopping_list_model.update_with_where(sl_clause, data)
+
+    m_clause = f"user_id = {current_user_id} AND submitted_at IS NULL"
+    menu_model.update_with_where(m_clause, data)
 
     flash("All draft menus have been deleted.", "success")
     return redirect(url_for('menu'))
@@ -923,14 +976,14 @@ def manual_search(meal_id=None, menu_id=None):
     search_query = request.args.get('search', '')
     category_id = request.args.get('category')
     params = []
-    query = "SELECT * FROM Recipes WHERE"
+    query = "SELECT * FROM Recipes WHERE deleted_at IS NULL"
 
     valid_meal_ids = {m['id'] for m in meals_from_db}
     if meal_id in valid_meal_ids:
         col = match_meal_to_recipe(meal_id, recipe_model.columns)
-        query += f" {col} = 1"
-    else:
-        query += " 1=1"
+        query += f" AND {col} = 1"
+    #else:
+    #    query += " 1=1"
 
     if search_query:
         query += " AND name LIKE %s"
@@ -940,12 +993,16 @@ def manual_search(meal_id=None, menu_id=None):
         query += " AND category_id = %s"
         params.append(category_id)
 
-    if favorite_ids:
-        placeholders = ', '.join(['%s'] * len(favorite_ids))
-        query += f" AND id IN ({placeholders})"
-        params.extend(favorite_ids)
-
+    if favs == '1' :
+        if favorite_ids:
+            placeholders = ', '.join(['%s'] * len(favorite_ids))
+            query += f" AND id IN ({placeholders})"
+            params.extend(favorite_ids)
+        else:
+            flash('No recipes in favorites', 'info')
+    print("DEBUG", query)
     recipes = recipe_model.run_query(query, tuple(params))
+    print("DEBUG: fetched recipes number: ", len(recipes))
     categories = recipe_categories_model.select_all()
 
     return render_template('manual_search.html',
@@ -976,7 +1033,7 @@ def select_recipe(meal_index, recipe_id, menu_id):
         update_query = """
             UPDATE Menu_meals
             SET recipe_id = %s, if_picked_manually = 1
-            WHERE menu_id = %s AND meal_id = %s
+            WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
         """
         menu_meals_model.run_query(update_query, (recipe_id, menu_id, draft_menu['meal_id']))
 
@@ -994,7 +1051,7 @@ def recipe_details(recipe_id, menu_id=None):
         FROM Recipes_ingredients ri
         JOIN Ingredients i ON ri.ingredient_id = i.id
         JOIN Units u ON ri.unit_id = u.id
-        WHERE ri.recipe_id = %s
+        WHERE ri.recipe_id = %s AND ri.deleted_at IS NULL
         ORDER BY ri.order_index ASC
     """
     ingredients = recipe_model.run_query(query, (recipe_id,))
@@ -1016,7 +1073,7 @@ def check_ingredient():
         return jsonify({'exists': True}) # Don't show button for empty strings
 
     # Check your Ingredients table
-    result = recipe_model.run_query("SELECT id FROM Ingredients WHERE LOWER(name) = %s", (name,))
+    result = recipe_model.run_query("SELECT id FROM Ingredients WHERE LOWER(name) = %s AND deleted_at IS NULL", (name,))
 
     return jsonify({'exists': len(result) > 0})
 
@@ -1028,7 +1085,8 @@ def api_add_ingredient():
     name = data.get('name', '').strip().title()
     density = data.get('density')
     description = data.get('description', '')
-    category_ids = data.get('category_ids', [])
+    ## TODO SHOULD BE 1 CATEGORY!!!
+    category_id = data.get('category_ids', [])
 
     if not name or not category_ids or not density:
         return jsonify({'error': 'Missing data'}), 400
@@ -1046,10 +1104,10 @@ def api_add_ingredient():
             "INSERT INTO Ingredients (name, source_id, description, density) VALUES (%s, %s, %s, %s)",
             (name, source_id, description, density)
         )
-        for cat_id in category_ids:
-            recipe_model.run_query(
+        data = {'ingredient_id':new_ing_id, 'category_id':category_id}
+        recipe_model.run_query(
                 "INSERT INTO Categories_ingredients (ingredient_id, category_id) VALUES (%s, %s)",
-                (new_ing_id, cat_id)
+                (new_ing_id, category_id)
             )
         return jsonify({'success': True}), 201
     except Exception as e:
@@ -1081,7 +1139,7 @@ def add_recipe(meals_from_db=meals_from_db):
                 query = """
                     UPDATE Menu_meals
                     SET recipe_id = %s, if_picked_manually = 1
-                    WHERE menu_id = %s AND meal_id = %s
+                    WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
                 """
                 menu_meals_model.run_query(query, (recipe_id, menu_id, meal_type_id))
 
@@ -1096,8 +1154,8 @@ def add_recipe(meals_from_db=meals_from_db):
             flash('Failed to add recipe.', 'error')
             return redirect(url_for('add_recipe'))
 
-    all_ingredients = recipe_model.run_query("SELECT name FROM Ingredients ORDER BY name ASC")
-    ing_categories = recipe_model.run_query("SELECT * FROM Ingredient_categories WHERE name != 'Household & Cleaning'")
+    all_ingredients = recipe_model.run_query("SELECT id, name FROM Ingredients WHERE deleted_at IS NULL ORDER BY name ASC")
+    ing_categories = recipe_model.run_query("SELECT * FROM Ingredient_categories WHERE is_food = TRUE'")
     categories = recipe_model.run_query("SELECT * FROM Recipe_categories")
     countries = recipe_model.run_query("SELECT * FROM Countries")
     units = recipe_model.run_query("SELECT id, name FROM Units")
@@ -1124,7 +1182,7 @@ def update_menu_item():
     menu_id = int(request.form.get('menu_id'))
     meal_id = int(request.form.get('meal_id'))
 
-    query = "UPDATE Menu_meals SET recipe_id = %s, if_picked_manually = 1 WHERE menu_id = %s AND meal_id = %s"
+    query = "UPDATE Menu_meals SET recipe_id = %s, if_picked_manually = 1 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
     menu_meals_model.run_query(query, (recipe_id, menu_id, meal_id))
 
     flash("Menu updated!", "success")
@@ -1157,7 +1215,7 @@ def edit_recipe(recipe_id):
         SELECT ri.*, i.name as name
         FROM Recipes_ingredients ri
         JOIN Ingredients i ON ri.ingredient_id = i.id
-        WHERE ri.recipe_id = %s
+        WHERE ri.recipe_id = %s AND i.deleted_at IS NULL
         ORDER BY ri.order_index ASC
     """, (recipe_id,))
 
@@ -1181,7 +1239,7 @@ def edit_recipe(recipe_id):
     recipe['cook_hrs'] = cook_split[0]
     recipe['cook_mins'] = cook_split[1]
 
-    all_ingredients = recipe_model.run_query("SELECT name FROM Ingredients ORDER BY name ASC")
+    all_ingredients = recipe_model.run_query("SELECT id, name FROM Ingredients WHERE deleted_at IS NULL ORDER BY name ASC")
     ing_categories = recipe_model.run_query("SELECT * FROM Ingredient_categories WHERE name != 'Household & Cleaning'")
     categories = recipe_model.run_query("SELECT * FROM Recipe_categories")
     countries = recipe_model.run_query("SELECT * FROM Countries")
@@ -1223,12 +1281,15 @@ def delete_recipe(recipe_id):
         from_favorites = request.form.get('from_favorites') == '1'
         print(F'DEBUG form: {request.form.get("from_favorites")}, from_favorites: {from_favorites}')
         # First, remove from favorites if it exists there to avoid orphaned records
-        # TODO - This should ideally be handled with ON DELETE CASCADE in the database to avoid this manual step and ensure data integrity
         if_favorite = favorites_recipes_model.run_query("SELECT id FROM User_favorite_recipes WHERE recipe_id = %s AND user_id = %s", (recipe_id, current_user.id))
+        data = {'deleted_at':datetime.utcnow()}
         if if_favorite:
-            favorites_recipes_model.run_query("DELETE FROM User_favorite_recipes WHERE recipe_id = %s AND user_id = %s", (recipe_id, current_user.id))
-        recipe_ingredients_model.run_query("DELETE FROM Recipes_ingredients WHERE recipe_id = %s", (recipe_id,))
-        recipe_model.run_query("DELETE FROM Recipes WHERE id = %s AND created_by_user_id = %s", (recipe_id, current_user.id))
+            fr_clause = f"recipe_id = {recipe_id} AND user_id = {current_user.id}"
+            favorites_recipes_model.update_with_where(fr_clause, data)
+        ri_clause = f"recipe_id = {recipe_id}"
+        recipe_ingredients_model.update_with_where(ri_clause, data)
+        r_clause = f"id = {recipe_id} AND created_by_user_id = {current_user.id}"
+        recipe_model.update_with_where(r_clause, data)
         flash('Recipe deleted successfully!', 'success')
         if from_favorites:
             return redirect(url_for('favorites'))
@@ -1268,14 +1329,8 @@ def add_favorite(recipe_id):
 @app.route('/remove-favorite/<int:recipe_id>', methods=['POST'])
 @login_required
 def remove_favorite(recipe_id):
-    # In a real app, you would check if the user is logged in and get their user_id
-
-    # Remove from User_favorite_recipes table
-    query = """
-        DELETE FROM User_favorite_recipes
-        WHERE user_id = %s AND recipe_id = %s
-    """
-    favorites_recipes_model.run_query(query, (current_user.id, recipe_id))
+    where_clause = f"user_id = {current_user.id} AND recipe_id = {recipe_id}"
+    favorites_recipes_model.update_with_where(where_clause, {'deleted_at':datetime.utcnow()})
 
     return redirect(request.referrer or url_for('manual_search', meal_index=-1))
 
@@ -1286,9 +1341,18 @@ def history():
     start_date = request.form.get('start_date', '')
     end_date = request.form.get('end_date', '')
     print(f"Filtering history from {start_date} to {end_date} for user_id {current_user.id}")
+
+    date_clause = ''
+    meals_clause = ''
+    params = (current_user.id)
+
     if start_date and end_date:
-        history_query = """SELECT id, date(created_at) as `created at`, menu_date as `menu date` FROM Menus WHERE user_id = %s AND menu_date BETWEEN %s AND %s ORDER BY id DESC;"""
-        meals_query = """
+        meals_clause = " AND m.menu_date BETWEEN %s AND %s"
+        date_clause = " AND menu_date BETWEEN %s AND %s"
+        params = (current_user.id, start_date, end_date)
+
+    history_query = f"""SELECT id, date(created_at) as `created at`, menu_date as `menu date` FROM Menus WHERE user_id = %s{date_clause} ORDER BY id DESC;"""
+    meals_query = f"""
         SELECT mm.menu_id,
                mm.meal_id,
                mm.meal_time,
@@ -1300,30 +1364,11 @@ def history():
         JOIN Menus m ON mm.menu_id = m.id
         JOIN Recipes r ON mm.recipe_id = r.id
         JOIN Meals ms ON mm.meal_id = ms.id
-        WHERE m.user_id = %s AND m.menu_date BETWEEN %s AND %s
+        WHERE m.user_id = %s{meals_clause} AND mm.deleted_at IS NULL AND m.deleted_at IS NULL
         ORDER BY m.created_at DESC, mm.meal_time ASC;
         """
-        history = recipe_model.run_query(history_query, (current_user.id, start_date, end_date))
-        meals = recipe_model.run_query(meals_query, (current_user.id, start_date, end_date))
-    else:
-        history_query = """SELECT id, date(created_at) as `created at`, menu_date as `menu date` FROM Menus WHERE user_id = %s ORDER BY id DESC;"""
-        meals_query = """
-        SELECT mm.menu_id,
-               mm.meal_id,
-               mm.meal_time,
-               ms.`name` as meal_type,
-               r.`name` as recipe_name,
-               mm.recipe_id
-
-        FROM Menu_meals mm
-        JOIN Menus m ON mm.menu_id = m.id
-        JOIN Recipes r ON mm.recipe_id = r.id
-        JOIN Meals ms ON mm.meal_id = ms.id
-        WHERE m.user_id = %s
-        ORDER BY m.created_at DESC, mm.meal_time ASC;
-        """
-        history = recipe_model.run_query(history_query, (current_user.id,))
-        meals = recipe_model.run_query(meals_query, (current_user.id,))
+    history = recipe_model.run_query(history_query, params)
+    meals = recipe_model.run_query(meals_query, params)
 
     for entry in history:
         entry['date'] = entry['menu date'].strftime("%B %d, %Y")
@@ -1334,15 +1379,32 @@ def history():
     return render_template('history.html', history=history)
 
 
+def fetch_user_language(user_id):
+    user = users_model.filter_by({'id':user_id})
+    user_lang_id = user[0]['language_id']
+    if user_lang_id:
+        user_lang = str(languages_model.filter_by({'id':user_lang_id})[0]['code'])
+        existing_translates = languages_model.run_query(f"SELECT l.code FROM Languages l JOIN Translations t ON t.language_id=l.id")
+
+        if existing_translates and isinstance(existing_translates, list):
+            existing_translates = [lang['code'] for lang in existing_translates if isinstance(lang, dict)]
+            
+        if user_lang in existing_translates:
+            return user_lang
+    return 'name'
+
+
 @app.route('/shopping-list', methods=['GET', 'POST'])
 @app.route('/shopping-lists/<int:shop_list_id>', methods=['GET', 'POST'])
 @app.route('/shopping-list/<int:menu_id>', methods=['GET', 'POST'])
 @login_required
 def shopping_list(menu_id=None, shop_list_id=None):
     # 1. Handle Timezone & Persistence
-    user_tz = request.form.get('user_timezone', users_model.select_by_id(current_user.id)['timezone'] or 'UTC')
-    utc_start, utc_end, user_now = local_time_to_utc_range(user_tz, return_now=True)
-    is_shared = request.args.get('is_shared', 'false').lower() == 'true'
+    user_id = current_user.id
+    user_tz = request.form.get('user_timezone', users_model.select_by_id(user_id)['timezone'] or 'UTC')
+    user_lang = fetch_user_language(user_id)
+    utc_start, utc_end, user_now = local_time_to_utc_range_now(user_tz, return_now=True)
+    invite_id = int(request.args.get('invite_id')) if request.args.get('invite_id') else None
     shopping_list_id = None
 
     # fetch the shopping list
@@ -1350,8 +1412,8 @@ def shopping_list(menu_id=None, shop_list_id=None):
         if menu_id:
             # 1. Check if list already exists for this menu today
             check = shopping_list_model.run_query(
-                "SELECT id FROM Shopping_list WHERE menu_id = %s AND created_at BETWEEN %s AND %s LIMIT 1",
-                (menu_id, utc_start, utc_end)
+                "SELECT id FROM Shopping_list WHERE menu_id = %s AND created_at BETWEEN %s AND %s AND user_id = %s AND deleted_at IS NULL LIMIT 1",
+                (menu_id, utc_start, utc_end, user_id)
             )
 
             if check:
@@ -1359,14 +1421,14 @@ def shopping_list(menu_id=None, shop_list_id=None):
                 shopping_list_id = check[0]['id']
             else:
                 # NEW LIST: Create the header AND snapshot the ingredients ONCE.
-                menu_date_row = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s", (menu_id,))
+                menu_date_row = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
                 menu_date = menu_date_row[0]['menu_date']
                 shopping_list_name = f"Shopping List for menu: {menu_date.strftime('%B %d, %Y')}"
 
                 # Create the main list record
                 shopping_list_id = shopping_list_model.run_query(
                     "INSERT INTO Shopping_list (name, user_id, menu_id, is_menu) VALUES (%s, %s, %s, %s)",
-                    (shopping_list_name, current_user.id, menu_id, 1)
+                    (shopping_list_name, user_id, menu_id, 1)
                 )
                 select_items_query = """
                     SELECT
@@ -1379,25 +1441,25 @@ def shopping_list(menu_id=None, shop_list_id=None):
                     JOIN Menu_meals mm ON ri.recipe_id = mm.recipe_id
                     JOIN Units u ON ri.unit_id = u.id
                     LEFT JOIN Ingredients_categories_map icm ON ri.ingredient_id = icm.ingredient_id
-                    WHERE mm.menu_id = %s
+                    WHERE mm.menu_id = %s AND mm.deleted_at IS NULL AND ri.deleted_at IS NULL
                     GROUP BY ri.ingredient_id, u.name, icm.category_id"""
 
                 select_items = recipe_model.run_query(select_items_query, (shopping_list_id, menu_id))
                 final_shop_list = consolidate_by_ingredient(select_items)
                 # RUN SNAPSHOT ONLY HERE (inside the 'else')
                 snapshot_sql = """
-                    INSERT INTO Shopping_list_ingredients (shop_list_id, ingredient_id, measure, units, category_id)
-                VALUES (%s, %s, %s, %s, %s)
+                    INSERT INTO Shopping_list_ingredients (shop_list_id, ingredient_id, measure, units, category_id, user_id)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """
                 for item in final_shop_list:
-                    shopping_list_items_model.run_query(snapshot_sql, (shopping_list_id, item['ingredient_id'], item['measure'], item['units'], item['category_id']))
+                    shopping_list_items_model.run_query(snapshot_sql, (shopping_list_id, item['ingredient_id'], item['measure'], item['units'], item['category_id'], user_id))
 
         else:
             # Handle creating a completely empty list
             shopping_list_name = f"My Shopping List - {user_now.strftime('%B %d, %Y')}"
             shopping_list_id = shopping_list_model.run_query(
                 "INSERT INTO Shopping_list (user_id, menu_id, name) VALUES (%s, NULL, %s)",
-                (current_user.id, shopping_list_name)
+                (user_id, shopping_list_name)
             )
 
     else:
@@ -1410,6 +1472,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
         units = request.form.getlist('item_units[]')
         prices = request.form.getlist('item_prices[]')
         checked_values = request.form.getlist('item_checked[]')
+        ids = request.form.getlist('item_ids[]')
     
 
         cat_ids = request.form.getlist('item_category_ids[]')
@@ -1418,55 +1481,63 @@ def shopping_list(menu_id=None, shop_list_id=None):
         if shop_list_name:
             shopping_list_model.run_query("UPDATE Shopping_list SET name = %s WHERE id = %s", (shop_list_name, shopping_list_id))
 
-        shopping_list_items_model.run_query("DELETE FROM Shopping_list_ingredients WHERE shop_list_id = %s", (shopping_list_id,))
-
         for i in range(len(names)):
-            name = names[i].strip().lower()
-            unit = units[i].strip().lower() if units[i] else None
-            price = float(prices[i]) if prices[i] != '' else 0.0
-            checked = int(checked_values[i]) if checked_values[i] != '' else 0
+            data = {}
+            data['name'] = names[i].strip().lower()
 
-            if not name: continue
+            if not data['name']: continue
+
+            data['category_id'] = cat_ids[i]
+            data['user_id'] = user_id
 
             # Check if ingredient exists in DB
-            ing = recipe_model.run_query("SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s)", (name,))
+            ingr_by_name = ingredients_model.run_query(
+                "SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s)", (data['name'],))
 
-            if ing:
-                # Existing Ingredient: ingredient_id set, item_name left NULL (default)
-                shopping_list_items_model.run_query(
-                    """INSERT INTO Shopping_list_ingredients
-                       (shop_list_id, ingredient_id, measure, units, price, if_checked, category_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                    (shopping_list_id, ing[0]['id'], measures[i], unit, price, checked, cat_ids[i])
-                )
+            if ingr_by_name:
+                data['ingredient_id'] = ingr_by_name[0]['id']
             else:
-                # Custom Item: ingredient_id must be NULL to satisfy chk_ingredient_or_custom
-                if not cat_ids[i] or cat_ids[i] == 'null':
-                    cat_ids[i] = 0
-                shopping_list_items_model.run_query(
-                    """INSERT INTO Shopping_list_ingredients
-                       (shop_list_id, ingredient_id, item_name, measure, units, price, if_checked, category_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (shopping_list_id, None, name, measures[i], unit, price, checked, cat_ids[i])
-                )
+                ingredient_id = ingredients_model.insert({
+                    'created_by_user_id': data['user_id'],
+                    user_lang: data['name']})
+                data['ingredient_id'] = ingredient_id
+                ingredients_categories_map.insert(data)
+
+            del data['name']
+            data['units'] = units[i].strip().lower() if units[i] else None
+            data['price'] = float(prices[i]) if prices[i] != '' else 0.0
+            data['if_checked'] = int(checked_values[i]) if checked_values[i] != '' else 0
+            data['shop_list_id'] = shop_list_id
+            data['measure'] = measures[i]
+            #check if item wasn't chenged in previouse version of shoppinh list
+            where_clause, params = shopping_list_items_model.get_where_clause_from_dict(data)
+            where_clause += ' AND deleted_at IS NULL'
+            is_same = shopping_list_items_model.select_all(where=where_clause, params=params)
+            if is_same: 
+                shopping_list_items_model.delete(is_same[0]['id'])
+            shopping_list_items_model.insert(data)
+
         return redirect(url_for('shopping_list', shop_list_id=shopping_list_id, shop_list_name=shop_list_name))
 
     # --- GET Logic ---
     # 1. Fetch Items for the List
-    db_query = """
+    db_query = f"""
         SELECT
-            COALESCE(i.name, sli.item_name) as name,
+            sli.id,
+            COALESCE(i.{user_lang}, i.name) as name,
             sli.measure, sli.units, sli.price, sli.if_checked,
             ic.name as category,
-            sli.category_id
+            sli.category_id,
+            sli.ingredient_id
         FROM Shopping_list_ingredients sli
         LEFT JOIN Ingredients i ON sli.ingredient_id = i.id
         LEFT JOIN Ingredient_categories ic ON sli.category_id = ic.id
-        WHERE sli.shop_list_id = %s
+        WHERE sli.shop_list_id = %s AND sli.deleted_at IS NULL
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_query(db_query, (shopping_list_id,))
-    shop_list_name = shopping_list_model.run_query("SELECT name FROM Shopping_list WHERE id = %s", (shopping_list_id,))[0]['name'] or "My Shopping List"
+
+    shop_list_name = shopping_list_model.run_query("SELECT name FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shopping_list_id,))[0]['name'] or "My Shopping List"
 
     # 2. Fetch Data for Selects and Datalists
     # grouping categories for display
@@ -1480,33 +1551,30 @@ def shopping_list(menu_id=None, shop_list_id=None):
     for row in rows if rows else []:
         grouped_categories.setdefault(row['main_category_name'], []).append(row)
 
-    all_units = recipe_model.run_query("SELECT name FROM Units ORDER BY name")
+    all_units = recipe_model.run_query("SELECT id, name FROM Units ORDER BY name")
 
     # Full list of ingredients for the datalist search
-    all_ingredients = recipe_model.run_query("SELECT name FROM Ingredients ORDER BY name ASC")
+    if user_lang != 'name':
+        name = f"COALESCE({user_lang}, name) as name"
+    else:
+        name = 'name'
+    all_ingredients = ingredients_model.run_query(f"""SELECT id,
+                                                        {name}
+                                                        FROM Ingredients 
+                                                        WHERE deleted_at IS NULL 
+                                                        ORDER BY name ASC""")
+        
 
     # Map for Javascript Auto-Select (Name -> Category ID)
-    raw_ing_data = recipe_model.run_query("""
-        SELECT LOWER(i.name) as name, icm.category_id
+    raw_ing_data = recipe_model.run_query(f"""
+        SELECT COALESCE(LOWER({user_lang}), LOWER(i.name)) as name, 
+        icm.category_id
         FROM Ingredients i
         JOIN Ingredients_categories_map icm ON i.id = icm.ingredient_id
     """)
-    print(current_user.id)
-    raw_item_data = shopping_list_items_model.run_query("""
-        SELECT DISTINCT sli.item_name AS name, sli.category_id
-        FROM Shopping_list_ingredients sli
-        JOIN Shopping_list sl ON sl.id = sli.shop_list_id
-        WHERE sli.item_name IS NOT NULL AND sl.user_id = %s
-        ORDER BY sli.item_name DESC
-    """, (current_user.id,))
+    if raw_ing_data and isinstance(raw_ing_data, list):
+        ing_category_map = {row['name']: row['category_id'] for row in raw_ing_data if isinstance(row, dict)}
 
-    ing_category_map = {row['name']: row['category_id'] for row in raw_ing_data}
-    print(f"DEBUG: raw_item_data has {len(raw_item_data)} entries.")
-    if raw_item_data:
-        for row in raw_item_data:
-            if row['name'] not in all_ingredients:
-                all_ingredients.insert(0, {'name': row['name']})
-                ing_category_map[row['name']] = row['category_id']
     return render_template('shopping_list.html',
                            grouped_items=group_by_category(items),
                            menu_id=menu_id,
@@ -1516,7 +1584,17 @@ def shopping_list(menu_id=None, shop_list_id=None):
                            ing_map=ing_category_map,
                            shop_list_id=shopping_list_id,
                            shop_list_name=shop_list_name,
-                           is_shared=is_shared)
+                           invite_id=invite_id,)
+
+
+@app.route("/shopping-items/<int:item_id>/delete", methods=["POST"])
+def delete_shopping_item(item_id):
+    try:
+        shopping_list_items_model.update(item_id, {'deleted_at':datetime.utcnow()})
+    except Exception as ex:
+        flash(f'Error while removing item:{ex}', 'error')
+        return {"ok": False}, 404
+    return {"ok": True}
 
 @app.route('/merge_menus_to_shopping_list', methods=['POST', 'GET'])
 @login_required
@@ -1525,7 +1603,7 @@ def merge_menus_to_shopping_list():
     selected_ids = request.form.getlist('menu_ids')
     selected_ids = [int(id) for id in selected_ids]
     user_tz = request.form.get('user_timezone', users_model.select_by_id(current_user.id)['timezone'] or 'UTC')
-    user_now = local_time_to_utc_range(user_tz, return_now=True)[2]
+    user_now = local_time_to_utc_range_now(user_tz, return_now=True)[2]
 
     date_range = []
     if not selected_ids:
@@ -1534,11 +1612,11 @@ def merge_menus_to_shopping_list():
 
     user_id = current_user.id
     if len(selected_ids) == 1:
-        menu_date = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s", (selected_ids[0],))[0]['menu_date']
+        menu_date = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s AND deleted_at IS NULL", (selected_ids[0],))[0]['menu_date']
         shopping_list_name =  f" Shopping List - {menu_date.strftime('%B %d, %Y')}"
     else:
         for id in [selected_ids[0], selected_ids[-1]]:
-            date = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s", (id,))
+            date = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s AND deleted_at IS NULL", (id,))
             date_range.append(date[0]['menu_date'] if date else user_now)
         shopping_list_name = f"Merged Shopping List - {date_range[0].strftime('%B %d')} to {date_range[-1].strftime('%B %d')}"
     shopping_list_id =shopping_list_model.insert({
@@ -1560,7 +1638,7 @@ def merge_menus_to_shopping_list():
                     JOIN Menu_meals mm ON ri.recipe_id = mm.recipe_id
                     JOIN Units u ON ri.unit_id = u.id
                     LEFT JOIN Ingredients_categories_map icm ON ri.ingredient_id = icm.ingredient_id
-                    WHERE mm.menu_id IN ({placeholders})
+                    WHERE mm.menu_id IN ({placeholders}) AND ri.deleted_at IS NULL AND mm.deleted_at IS NULL
                     GROUP BY ri.ingredient_id, u.name, icm.category_id
                 """
     params = tuple([shopping_list_id] + list(selected_ids_tuple))
@@ -1574,8 +1652,15 @@ def merge_menus_to_shopping_list():
 @app.route('/shopping-list-delete/<int:shop_list_id>')
 @login_required
 def delete_shopping_list(shop_list_id):
-    shopping_list_items_model.run_query("DELETE FROM Shopping_list_ingredients WHERE shop_list_id = %s", (shop_list_id,))
-    shopping_list_model.run_query("DELETE FROM Shopping_list WHERE id = %s", (shop_list_id,))
+    is_creator = shopping_list_model.run_query("SELECT * FROM Shopping_list WHERE id = %s AND user_id = %s AND deleted_at IS NULL", 
+                                               (shop_list_id, current_user.id))
+    if not is_creator:
+        flash("You are not the owner of this shopping list.", "error")
+        return redirect(url_for('manage_shopping_lists'))
+
+    where_clause = f"shop_list_id = {shop_list_id}"
+    shopping_list_items_model.update_with_where(where_clause, {'deleted_at': datetime.utcnow()})
+    shopping_list_model.update(shop_list_id, {'deleted_at': datetime.utcnow()})
     return redirect(url_for('manage_shopping_lists'))
 
 
@@ -1583,31 +1668,41 @@ def delete_shopping_list(shop_list_id):
 @login_required
 def manage_shopping_lists():
     user_tz = users_model.select_by_id(current_user.id)['timezone'] or 'UTC'
-    user_now = local_time_to_utc_range(user_tz, return_now=True)[2]
-    shopping_lists = shopping_list_model.run_query("SELECT *, DATE(created_at) as date_created FROM Shopping_list WHERE user_id = %s ORDER BY date_created DESC", 
+    user_now = local_time_to_utc_range_now(user_tz, return_now=True)[2]
+    shopping_lists = shopping_list_model.run_query("SELECT *, DATE(created_at) as date_created FROM Shopping_list WHERE user_id = %s AND deleted_at IS NULL ORDER BY date_created DESC", 
                                                    (current_user.id,))
     if isinstance(shopping_lists, list):
         for sh_list in shopping_lists:
-            sh_list['date_created'] = local_time_to_utc_range(user_tz, sh_list['created_at'])[2].strftime("%B %d, %Y")
-            sh_list['shared_times'] = shopping_list_model.run_query("SELECT COUNT(*) as count FROM Shopping_list_shares WHERE shopping_list_id = %s", (sh_list['id'],))[0]['count']
-    else:
+
+            sh_list['date_created'] = utc_to_local_time(sh_list['created_at'], user_tz).strftime("%B %d, %Y")
+
+            query = """SELECT COUNT(*) as count                                  
+                        FROM Shopping_list_shares ss 
+                        JOIN Shopping_list_invites si ON si.id = ss.invite_id
+                        WHERE si.shopping_list_id = %s AND unshared_at IS NULL"""
+            
+            count = shopping_list_model.run_query(query, (sh_list['id'],))
+
+            sh_list['shared_times'] = count[0]['count'] if count else 0
+    else:        
         shopping_lists = []
 
     shared_lists = shopping_list_model.run_query("""
         SELECT sl.id, sl.name as name, u.user_name as owner_name, sls.shared_at as shared_at
         FROM Shopping_list_shares sls
-        JOIN Shopping_list sl ON sls.shopping_list_id = sl.id
+        JOIN Shopping_list_invites sli ON sls.invite_id = sli.id
+        JOIN Shopping_list sl ON sli.shopping_list_id = sl.id
         JOIN Users u ON sl.user_id = u.id
-        WHERE sls.user_id = %s
+        WHERE sls.user_id = %s AND sl.deleted_at IS NULL AND sls.unshared_at IS NULL
     """, (current_user.id,))
 
     if isinstance(shared_lists, list):
         for sh_list in shared_lists:
-            sh_list['shared_at'] = local_time_to_utc_range(user_tz, sh_list['shared_at'])[2].strftime("%B %d, %Y")
+            sh_list['shared_at'] = local_time_to_utc_range_now(user_tz, sh_list['shared_at'])[2].strftime("%B %d, %Y")
     else:
         shared_lists = []
 
-    menus = menu_model.run_query("SELECT id, menu_date FROM Menus WHERE user_id = %s AND menu_date >= %s", (current_user.id, user_now.date(),))
+    menus = menu_model.run_query("SELECT id, menu_date FROM Menus WHERE user_id = %s AND menu_date >= %s AND deleted_at IS NULL", (current_user.id, user_now.date(),))
 
     return render_template('manage_shopping_lists.html', 
                            shopping_lists=shopping_lists, 
@@ -1618,13 +1713,26 @@ def manage_shopping_lists():
 @app.route('/shopping-list/<int:shop_list_id>/delete_shared_list', methods=['POST'])
 @login_required
 def delete_shared_list(shop_list_id):
-    shopping_list_model.run_query("DELETE FROM Shopping_list_shares WHERE shopping_list_id = %s AND user_id = %s", (shop_list_id, current_user.id))
+    shopping_list_model.run_query(
+    """
+    UPDATE Shopping_list_shares
+    SET unshared_at = CURRENT_TIMESTAMP
+    WHERE shopping_list_id = %s
+      AND user_id = %s
+      AND unshared_at IS NULL
+    """,
+    (shop_list_id, current_user.id),)    
     return redirect(url_for('manage_shopping_lists'))
 
 
 @app.route('/shopping-list/<int:list_id>/share-link', methods=['POST'])
 @login_required
 def create_share_link(list_id):
+    is_creator = check_user_is_creator(shopping_list_model, list_id, current_user)
+    is_shared = check_list_is_shared_with_user(shopping_list_model, list_id, current_user)
+    if not is_creator and not is_shared:
+        flash("You can't share this shopping list.", "error")
+        return redirect(url_for('shopping_list', shop_list_id=list_id))
     token = secrets.token_urlsafe(24)
     expires_at = datetime.utcnow() + timedelta(hours=24)
 
@@ -1633,6 +1741,41 @@ def create_share_link(list_id):
         (list_id, token, current_user.id, expires_at))
     share_url = url_for('join_shopping_list', token=token, _external=True)
     return jsonify({"share_url": share_url})
+
+
+@app.route('/shopping-list/<int:list_id>/send-to-user', methods=['POST'])
+@login_required
+def send_to_user(list_id):
+    # check if user is creator of the list
+    is_creator = check_user_is_creator(shopping_list_model, list_id, current_user)
+    is_shared = check_list_is_shared_with_user(shopping_list_model, list_id, current_user)
+
+    if not is_creator and not is_shared:
+        flash("You can't share this shopping list.", "error")
+        return redirect(url_for('shopping_list', shop_list_id=list_id))
+    user_name_to_send = request.form.get('user_name')
+
+    user_to_send = users_model.run_query("SELECT id, email FROM Users WHERE user_name = %s", (user_name_to_send,))
+    if not user_to_send:
+        flash(f"User '{user_name_to_send}' not found.", "error")
+        return redirect(url_for('shopping_list', shop_list_id=list_id))
+    
+    user_to_send = user_to_send[0]['email']
+
+    token = secrets.token_urlsafe(24)
+    expires_at = datetime.utcnow() + timedelta(hours=24)
+
+    recipe_model.run_query(
+            "INSERT INTO Shopping_list_invites (shopping_list_id, token, created_by, expires_at) VALUES (%s, %s, %s, %s)",
+            (list_id, token, current_user.id, expires_at))
+
+    link = url_for('join_shopping_list', token=token, _external=True)
+    msg = f"You have been invited to a shared shopping list. Click the link to join: {link}"
+    send_email(user_to_send, "Shared Shopping List Invitation", msg)
+
+    flash(f"Invitation sent to {user_name_to_send}.", "success")
+
+    return redirect(url_for('shopping_list', shop_list_id=list_id))
 
 
 @app.route('/shopping-list/join/<token>')
@@ -1648,28 +1791,33 @@ def join_shopping_list(token):
     if invite['expires_at'] < datetime.utcnow():
         abort(410)  # gone/expired
 
-    return redirect(url_for('shopping_list', shop_list_id=invite['shopping_list_id'], is_shared=True))
+    return redirect(url_for('shopping_list', shop_list_id=invite['shopping_list_id'], invite_id=invite['id']))
 
-@app.route('/save-shared-list/<int:shopping_list_id>', methods=['POST'])
+@app.route("/shopping-lists/<int:shopping_list_id>/invites/<int:invite_id>/save", methods=["POST"])
 @login_required
-def save_shared_list(shopping_list_id):
+def save_shared_list(shopping_list_id, invite_id):
     user_id = current_user.id
     # Check if the user already has access
     existing_share = recipe_model.run_query(
-        "SELECT * FROM Shopping_list_shares WHERE shopping_list_id = %s AND user_id = %s",
+        """SELECT si.*,
+                    ss.invite_id, 
+                    ss.user_id as shared_with_id 
+            FROM Shopping_list_invites si
+            JOIN Shopping_list_shares ss ON si.id = ss.invite_id
+            WHERE si.shopping_list_id = %s AND ss.user_id = %s AND ss.unshared_at IS NULL""",
         (shopping_list_id, user_id)
     )
     is_creator = recipe_model.run_query(
-        "SELECT * FROM Shopping_list WHERE id = %s AND user_id = %s",
-        (shopping_list_id, user_id)
+        "SELECT * FROM Shopping_list_invites WHERE id = %s AND user_id = %s",
+        (invite_id, user_id)
     )
     if existing_share or is_creator:
         flash('You already have access to this shopping list.', 'info')
-        return redirect(url_for('shopping_list', shop_list_id=shopping_list_id, is_shared=True))
+        return redirect(url_for('shopping_list', shop_list_id=shopping_list_id))
 
     recipe_model.run_query(
-        "INSERT INTO Shopping_list_shares (shopping_list_id, user_id) VALUES (%s, %s)",
-        (shopping_list_id, user_id)
+        "INSERT INTO Shopping_list_shares (user_id, invite_id) VALUES (%s, %s)",
+        (user_id, invite_id)
     )
     flash('Shopping list saved to your account.', 'success')
     return redirect(url_for('shopping_list', shop_list_id=shopping_list_id))
@@ -1680,7 +1828,7 @@ def save_shared_list(shopping_list_id):
 def save_pdf(shop_list_id):
     # 1. Verify the user has access (owner OR shared collaborator)
     list_row = shopping_list_model.run_query(
-        "SELECT * FROM Shopping_list WHERE id = %s", (shop_list_id,)
+        "SELECT * FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shop_list_id,)
     )
     if not list_row:
         abort(404)
@@ -1688,7 +1836,7 @@ def save_pdf(shop_list_id):
 
     is_owner = list_row['user_id'] == current_user.id
     is_shared = shopping_list_model.run_query(
-        "SELECT 1 FROM Shopping_list_shares WHERE shopping_list_id = %s AND user_id = %s",
+        "SELECT 1 FROM Shopping_list_shares WHERE shopping_list_id = %s AND user_id = %s AND unshared_at IS NULL",
         (shop_list_id, current_user.id)
     )
     if not is_owner and not is_shared:
@@ -1704,7 +1852,7 @@ def save_pdf(shop_list_id):
         FROM Shopping_list_ingredients sli
         LEFT JOIN Ingredients i ON sli.ingredient_id = i.id
         LEFT JOIN Ingredient_categories ic ON sli.category_id = ic.id
-        WHERE sli.shop_list_id = %s
+        WHERE sli.shop_list_id = %s AND sli.deleted_at IS NULL
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_query(db_query, (shop_list_id,))
@@ -1851,7 +1999,7 @@ def signup():
             flash('An internal error occurred. Please try again.', 'error')
             return redirect(url_for('signup'))
 
-    return redirect(url_for('profile', user_id=current_user.id) if current_user.is_authenticated else render_template('signup.html'))
+    return render_template('signup.html') if not current_user.is_authenticated else render_template('profile.html', user=current_user)
 
 
 @app.route('/verify_email', methods=['GET', 'POST'])
@@ -1955,7 +2103,7 @@ def logout():
 @app.route('/journal')
 @login_required
 def journal():
-    user_current_time = local_time_to_utc_range(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
+    user_current_time = local_time_to_utc_range_now(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
     meals_from_db = meal_model.select_all()
     query_history = """
         SELECT 
@@ -1971,7 +2119,7 @@ def journal():
         -- Joins for manual entries
         LEFT JOIN Meals m_direct ON j.meal_id = m_direct.id
         LEFT JOIN Recipes r_direct ON j.recipe_id = r_direct.id
-        WHERE j.user_id = %s AND j.submitted_at IS NOT NULL
+        WHERE j.user_id = %s AND j.submitted_at IS NOT NULL AND mm.deleted_at IS NULL
         ORDER BY j.created_at DESC
         LIMIT 20
     """
@@ -1990,7 +2138,7 @@ def journal():
                                                 LEFT JOIN Menu_meals mm ON j.menu_meal_id = mm.id
                                                 LEFT JOIN Meals m ON (mm.meal_id = m.id OR j.meal_id = m.id)
                                                 LEFT JOIN Recipes r ON (mm.recipe_id = r.id OR j.recipe_id = r.id)
-                                                WHERE user_id = %s AND submitted_at IS NULL AND meal_as_planned = 1 ORDER BY created_at""", (current_user.id,))
+                                                WHERE user_id = %s AND submitted_at IS NULL AND meal_as_planned = 1 AND mm.deleted_at IS NULL ORDER BY created_at""", (current_user.id,))
 
     if journal_entries:
         for entry in journal_entries:
@@ -2039,7 +2187,7 @@ def update_journal(journal_id):
 def create_journal_entry():
     meals_from_db = meal_model.select_all()
     meals_from_db.append({'id': 0, 'name': 'Other'}) if meals_from_db else None
-    user_time_now = local_time_to_utc_range(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
+    user_time_now = local_time_to_utc_range_now(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
 
     menus_today = menu_model.run_query("SELECT id FROM Menus WHERE user_id = %s AND menu_date = %s", (current_user.id, user_time_now.date()))
 
@@ -2131,11 +2279,13 @@ def profile():
                 print(f"Error updating username for user_id {current_user.id}: {e}")
                 flash('An error occurred while updating your username. Please try again.', 'error')
         country_id = request.form.get('country_id')
+        language_id = request.form.get('language_id')
         birthday = request.form.get('birthday')
         gender = request.form.get('gender')
         try:
             users_model.update(current_user.id, {
                 'country_id': country_id,
+                'language_id': language_id,
                 'birth_date': birthday,
                 'gender': gender
             })
@@ -2143,10 +2293,14 @@ def profile():
         except Exception as e:
             print(f"Error updating profile for user_id {current_user.id}: {e}")
             flash('An error occurred while updating your profile. Please try again.', 'error')
-
-    countries = recipe_model.run_query("SELECT id, name FROM Countries ORDER BY name")
+    columns_to_fetch = ['id', 'name']
+    countries = country_model.select_columns(columns_to_fetch)
+    languages = languages_model.select_columns(columns_to_fetch)
     user_data = users_model.select_by_id(current_user.id)
-    return render_template('profile.html', countries=countries, user_data=user_data)
+    return render_template('profile.html', 
+                           countries=countries,
+                           languages=languages, 
+                           user_data=user_data)
 
 @app.errorhandler(404)
 def page_not_found(e):

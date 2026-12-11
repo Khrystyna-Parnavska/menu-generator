@@ -70,84 +70,83 @@
         {# Loop through each menu object in the list #}
         {% for menu_obj in menus %}
             {% for menu_id, date_dict in menu_obj.items() %}
-                {% for current_date, menu_meals in date_dict.items() %}
-                
-                <div class="menu-day-card" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 20px; margin-bottom: 30px; gap: 15px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; margin-bottom: 20px;">
-                        <div style="display: flex; flex-direction: row; gap: 5px; padding-right: 10px;">
-                            <h3 style="margin: 0; color: var(--text-pink); text-align: center;">{{ current_date }}</h3>
-                        </div>
-                        <div style="display: flex; gap: 10px;">
-                            <form action="{{ url_for('regenerate_full_menu', menu_id=menu_id) }}" method="POST" style="margin: 0;">
-                                <button type="submit" class="action-btn" style="background: var(--accent-purple); border: 1px solid rgba(255,255,255,0.2);">
-                                Regenerate Full Day
-                                </button>
-                            </form>
-                            <a href="{{ url_for('delete_menu', menu_id=menu_id) }}" class="action-btn" style="background: #ff4d4d; text-decoration: none; text-align: center;">Delete menu</a>
-                        </div>
-                    </div>
-                    <form action="{{ url_for('submit_final_menu') }}" method="POST">
-                        <input type="hidden" name="menu_id" value="{{ menu_id }}">
-                        <input type="hidden" name="meal_count" value="{{ menu_meals|length }}">
-                        
-                        {% for meal_entry in menu_meals %}
-                            <div class="menu-row-card" style="margin-bottom: 15px; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between;">
-                                <input type="hidden" name="meal_{{ loop.index0 }}_id" value="{{ meal_entry['meal_id'] }}">
-                                
-                                <div class="menu-time-container">
-                                    <div class="time-badge" style="background: rgba(255, 255, 255, 0.1); border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.15); text-align: center;">
-                                        <input type="time" name="meal_time_{{ loop.index0 }}" 
-                                            value="{{ meal_entry['meal_time'] }}" 
-                                            class="custom-input" 
-                                            style="border: none; background: transparent; color: white; font-weight: bold; width: 100%; font-size: 1.1em;">
-                                    </div>
+                {% if menu_meals %}
+                    {% for current_date, menu_meals in date_dict.items() %}
+                        <div class="menu-day-card" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 20px; margin-bottom: 30px; gap: 15px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; margin-bottom: 20px;">
+                                <div style="display: flex; flex-direction: row; gap: 5px; padding-right: 10px;">
+                                    <h3 style="margin: 0; color: var(--text-pink); text-align: center;">{{ current_date }}</h3>
                                 </div>
-
-                                <div class ="recipe-info">
-                                    <span style="color: var(--text-pink); font-size: 0.9em; font-weight: bold; text-transform: uppercase; display: block;">{{ meal_entry['meal_type'] }}</span>
-                                    <strong style="font-size: 1.2em; color: white; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ meal_entry['recipe_name'] }}</strong>
-                                    <a style="color: var(--bright-purple);" href="{{ url_for('recipe_details', recipe_id=meal_entry['recipe_id'], menu_id=menu_id) }}">See details</a>
-                                </div>
-
-                                <div class="action-group-menu" style="display: flex; flex-direction: column; gap: 8px;">
-                                    <button type="button" class="action-btn" onclick="submitRegen('{{ menu_id }}', {{ loop.index0 }}, {{ meal_entry['meal_id'] }})">
-                                        🔄 Regenerate
-                                    </button>
-                                    <a href="{{ url_for('manual_search', meal_id=meal_entry['meal_id'], menu_id=menu_id) }}" 
-                                        class="action-btn" 
-                                        style="background: var(--bright-purple); text-decoration: none; text-align: center;">
-                                        🔍 Pick Manually
-                                    </a>
-                                    <a href="{{ url_for('get_calendar_link', meal_id=meal_entry['meal_id'], menu_id=menu_id) }}" 
-                                        target="_blank" 
-                                        class="action-btn" 
-                                        style="background: var(--bright-purple); text-decoration: none; text-align: center;">
-                                        ➕ Add to Google Calendar
-                                        </a>
+                                <div style="display: flex; gap: 10px;">
+                                    <form action="{{ url_for('regenerate_full_menu', menu_id=menu_id) }}" method="POST" style="margin: 0;">
+                                        <button type="submit" class="action-btn" style="background: var(--accent-purple); border: 1px solid rgba(255,255,255,0.2);">
+                                        Regenerate Full Day
+                                        </button>
+                                    </form>
+                                    <a href="{{ url_for('delete_menu', menu_id=menu_id) }}" class="action-btn" style="background: #ff4d4d; text-decoration: none; text-align: center;">Delete menu</a>
                                 </div>
                             </div>
-                        {% endfor %}
-                        
-                        <button type="submit" class="submit-btn" style="width:100%; margin-top: 10px; background: linear-gradient(45deg, var(--accent-purple), var(--text-pink));">
-                            Confirm Menu for {{ current_date }}
-                        </button>
-                    </form>
+                            <form action="{{ url_for('submit_final_menu') }}" method="POST">
+                                <input type="hidden" name="menu_id" value="{{ menu_id }}">
+                                <input type="hidden" name="meal_count" value="{{ menu_meals|length }}">
+                                {% for meal_entry in menu_meals %}
+                                    <div class="menu-row-card" style="margin-bottom: 15px; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between;">
+                                        <input type="hidden" name="meal_{{ loop.index0 }}_id" value="{{ meal_entry['meal_id'] }}">
+                                                
+                                        <div class="menu-time-container">
+                                            <div class="time-badge" style="background: rgba(255, 255, 255, 0.1); border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.15); text-align: center;">
+                                                <input type="time" name="meal_time_{{ loop.index0 }}" 
+                                                            value="{{ meal_entry['meal_time'] }}" 
+                                                            class="custom-input" 
+                                                            style="border: none; background: transparent; color: white; font-weight: bold; width: 100%; font-size: 1.1em;">
+                                            </div>
+                                        </div>
 
-                    {% for meal_entry in menu_meals %}
-                        <form id="regen-{{ menu_id }}-{{ meal_entry['meal_id'] }}" 
-                            action="{{ url_for('regenerate_meal', meal_id=meal_entry['meal_id']) }}" 
-                            method="POST" style="display:none;">
-                            <input type="hidden" name="menu_id" value="{{ menu_id }}">
-                            <input type="hidden" name="meal_time" id="hidden-time-{{ menu_id }}-{{ meal_entry['meal_id'] }}">
-                        </form>
+                                        <div class ="recipe-info">
+                                            <span style="color: var(--text-pink); font-size: 0.9em; font-weight: bold; text-transform: uppercase; display: block;">{{ meal_entry['meal_type'] }}</span>
+                                            <strong style="font-size: 1.2em; color: white; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ meal_entry['recipe_name'] }}</strong>
+                                            <a style="color: var(--bright-purple);" href="{{ url_for('recipe_details', recipe_id=meal_entry['recipe_id'], menu_id=menu_id) }}">See details</a>
+                                        </div>
+
+                                        <div class="action-group-menu" style="display: flex; flex-direction: column; gap: 8px;">
+                                            <button type="button" class="action-btn" onclick="submitRegen('{{ menu_id }}', {{ loop.index0 }}, {{ meal_entry['meal_id'] }})">
+                                            🔄 Regenerate
+                                            </button>
+                                            <a href="{{ url_for('manual_search', meal_id=meal_entry['meal_id'], menu_id=menu_id) }}" 
+                                                class="action-btn" 
+                                                style="background: var(--bright-purple); text-decoration: none; text-align: center;">
+                                                🔍 Pick Manually
+                                            </a>
+                                            <a href="{{ url_for('get_calendar_link', meal_id=meal_entry['meal_id'], menu_id=menu_id) }}" 
+                                                target="_blank" 
+                                                class="action-btn" 
+                                                style="background: var(--bright-purple); text-decoration: none; text-align: center;">
+                                                ➕ Add to Google Calendar
+                                            </a>
+                                        </div>
+                                    </div>
+                                {% endfor %}
+                                        
+                                <button type="submit" class="submit-btn" style="width:100%; margin-top: 10px; background: linear-gradient(45deg, var(--accent-purple), var(--text-pink));">
+                                    Confirm Menu for {{ current_date }}
+                                </button>
+                            </form>
+                            {% for meal_entry in menu_meals %}
+                                <form id="regen-{{ menu_id }}-{{ meal_entry['meal_id'] }}" 
+                                        action="{{ url_for('regenerate_meal', meal_id=meal_entry['meal_id']) }}" 
+                                        method="POST" style="display:none;">
+                                    <input type="hidden" name="menu_id" value="{{ menu_id }}">
+                                    <input type="hidden" name="meal_time" id="hidden-time-{{ menu_id }}-{{ meal_entry['meal_id'] }}">
+                                </form>
+                            {% endfor %}
+                        </div>
                     {% endfor %}
-
-                </div>
-                {% endfor %}
+                {% endif %}
             {% endfor %}
         {% endfor %}
     </section>
-{% endif %}
+    {% endif %}
+{% endblock %}
 <script>
     // Set default date to today if empty
     const dateInput = document.getElementById('start_date');
@@ -182,5 +181,3 @@
     }
 }
 </script>
-
-{% endblock %}

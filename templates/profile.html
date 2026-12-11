@@ -22,6 +22,15 @@
                     </select>
                 </div>
 
+                <div class="form-group">
+                    <label for="laguage">Language</label>
+                    <select id="language_id" name="language_id" class="custom-input">
+                        {% for language in languages %}
+                            <option value="{{ language.id }}" {% if language.id == user_data.language_id %}selected{% endif %}>{{ language.name }}</option>
+                        {% endfor %}    
+                    </select>
+                </div>
+
                 <div class="form-group inline-group">
                     <label for="birthday">Birthday:</label>
                     <input type="date" id="birthday" name="birthday" class="custom-input date-input" value="{{ user_data.birth_date }}" required>
