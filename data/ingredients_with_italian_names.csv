@@ -1,0 +1,294 @@
+id,it
+1,Pollo
+2,Salmone
+3,Manzo
+4,Suino
+5,Avocado
+6,Aceto Di Sidro Di Mele
+7,Asparago
+8,Melanzana
+10,Pancetta
+11,Lievito Chimico
+12,Aceto Balsamico
+13,Basilico
+15,Riso Basmati
+16,Laurier
+24,Pepe Nero
+29,Brandy
+30,Pane
+31,Pangrattato
+32,Broccoli
+33,Lenticchie Marroni
+34,Riso Integrale
+35,Zucchero Bruno
+36,Burro
+40,Fagioli Cannellini
+41,Cardamomo
+43,Noci Di Acagiù
+45,Zucchero Semolato
+46,Pepe Di Cayenna
+47,Sedano Rapa
+48,Sedano
+49,Sale Di Sedano
+53,Formaggio
+56,Fungo Castagna
+57,Petto Di Pollo
+75,Cannella
+79,Cacao
+80,Crema Di Noce Di Cocco
+81,Latte Di Noce Di Cocco
+85,Coriandolo
+90,Panna
+93,Cetrioli
+94,Cumino
+95,Grano Di Cumino
+96,Curry In Polvere
+99,Salsa Di Soia Scura
+100,Zucchero Demerara
+103,Aneto
+105,Panna Doppia
+106,Origano Essiccato
+107,Vino Bianco Secco
+110,Albume D'Uovo
+114,Senape Inglese
+115,Olio D'Oliva Extra Vergine
+120,Fieno Greco
+121,Feta
+122,Salsa Di Pesce
+123,Mandorle A Scaglie
+125,Farina
+131,Basilico Fresco
+136,Garam Masala
+137,Aglio
+139,Aglio In Polvere
+141,Ghi
+142,Zenzero
+145,Pasta Di Zenzero
+146,Sciroppo D'Oro
+150,Yogurt Greco
+156,Mandorle Macinate
+159,Gruviera
+163,Miele
+164,Rafano
+167,Gelato
+173,Cavolo Riccio
+176,Sale Kosher
+177,Agnello
+182,Porro
+183,Limone
+184,Succo Di Limone
+185,Scorza Di Limone
+187,Lattuga
+188,Limetta
+190,Maccheroni
+191,Sgombro
+193,Maggiorana
+195,Datteri Medjool
+197,Latte
+200,Menta
+205,Senape
+206,Senape In Polvere
+208,Noce Moscata
+209,Olio
+210,Olio D'Oliva
+213,Arancia
+214,Scorza D'Arancia
+215,Origano
+217,Paprica
+222,Prezzemolo
+223,Burro Di Arachidi
+224,Olio Di Semi Di Arachide
+227,Pecorino
+229,Pepe
+230,Pinoli
+235,Fecola Di Patate
+238,Pasta Sfoglia
+239,Confettura Di Lamponi
+247,Vino Rosso
+249,Riso
+250,Tagliatelle Di Riso
+254,Ruchetta
+257,Salvia
+258,Sakè
+259,Spagnolo Salsa
+260,Sale
+261,Burro Salato
+263,Sale Marino
+265,Latte Parzialmente Scremato
+271,Paprika Affumicata
+273,Panna Acida
+274,Salsa Di Soia
+276,Spaghetti
+277,Spinaci
+282,Zucchero
+284,Olio Di Girasole
+286,Pasta Di Tamarindo
+290,Timo
+295,Tonno
+296,Curcuma
+297,Curcuma In Polvere
+299,Vaniglia
+300,Estratto Di Vaniglia
+301,Vitello
+303,Olio Vegetale
+308,Aceto
+309,Acqua
+311,Pesce Bianco
+312,Filetti Di Pesce Bianco
+313,Aceto Bianco
+314,Vino Bianco
+315,Latte Intero
+316,Frumento Integrale
+318,Salsa Worcestershire
+319,Yogurt
+322,Formaggio Cremoso
+323,Zucchero A Velo
+326,Salsa Al Caramello
+330,Farina Di Mais
+333,Rana Pescatrice
+335,Calamaretti
+336,Calamaro
+337,Brodo Di Pesce
+340,Cipolla
+341,Pomodoro
+342,Anatra
+355,Coscia Di Agnello
+357,Albicocca
+358,Zucca Butternut
+359,Cuscus
+360,Carne Macinata Di Manzo
+363,Mais Dolce
+364,Grasso D'Oca
+365,Grasso D'Anatra
+366,Finocchio
+367,Aceto Di Vino Rosso
+369,Rosmarino
+371,Fagioli Pinto
+372,Salsa Di Pomodoro
+373,Mascarpone
+374,Mozzarella
+375,Ricotta
+376,Albicocche Secche
+377,Capperi
+378,Banana
+383,Sciroppo D'Acero
+387,Cioccolato Al Latte
+388,Cioccolato Fondente
+389,Zucca
+396,Peperone Verde
+404,Lenticchie
+408,Tahina
+411,Cavolo
+413,Mirin
+415,Baguette
+417,Grasso Di Rognone
+419,Prosciutto
+422,Strutto
+424,Rene Di Manzo
+425,Elgefino
+427,Cavolini Di Bruxelles
+431,Scorza Mista
+440,Confettura Di Albicocche
+441,Marzapane
+443,Sanguinaccio
+446,Lievito
+448,Frutta Secca
+449,Ciliegie
+454,Uova
+457,Panna Liquida
+462,Burro Non Salato
+465,Cippolina
+467,Cioccolato Bianco
+468,Anice Stellato
+471,Noce Di Cocco Essiccata
+473,Carne Di Maiale Macinata
+476,Senape Di Digione
+478,Olio Di Canola
+479,Merluzzo Bianco
+487,Coda Di Bue
+490,Aceto Di Malto
+491,Aceto Di Riso
+492,Castagne D'Acqua
+493,Tofu
+497,Pepe Di Sichuan
+499,Amido
+500,Vino Di Riso
+507,Rum Scuro
+512,Aceto Di Vino Bianco
+513,Salmone Affumicato
+518,Pepe Di Giamaica
+521,Carne Di Capra
+524,Ras El Hanout
+526,Acqua Di Fiori D'Arancio
+529,Sherry
+530,Acqua Di Rose
+538,Costolette Di Maiale
+540,Cipolla Gialla
+544,Maionese
+546,Rabarbaro
+549,Quinoa
+553,Insalata Iceberg
+563,Crauti
+564,Seme Di Cumino
+565,Aringa
+566,Confettura
+568,Riso Per Sushi
+570,Sidro
+571,Barbabietola
+574,Grano Saraceno
+583,Cheddar Stagionato
+589,Cacao In Polvere
+610,Aceto Sidro
+613,Pane Di Segale
+615,Asparagi Bianchi
+618,Zucchero Vanigliato
+619,Baccelli Di Vaniglia
+621,Latticello
+625,Gamberetti
+626,Cavolo Bianco
+630,Stinco Di Maiale
+631,Panna Da Montare
+632,Farina Di Mandorle
+638,Farina Di Ceci
+651,Nasello
+652,Aceto Di Sherry
+661,Verza
+662,Pane Bianco
+668,Semolina
+674,Pasta Di Gamberi
+675,Galanga
+676,Citronella
+678,Voce Moscata Macinata
+684,Succo Di Lime
+690,Trota
+700,Bok Choy
+701,Germoglio Di Bambù
+718,Rota Iridea
+721,Cavolo Di Pechino
+726,Ravanello
+729,Zucchero Di Palma
+730,Semi Di Soia
+735,Arachidi Tostate
+737,Cavolo Rosso
+741,Fegato Di Pollo
+742,Tacchino
+751,Sommacco
+766,Farina Di Semola
+771,Pasta Di Pistacchio
+776,Melagrana
+781,Grani Di Pepe
+783,Spalla Di Maiale
+786,Cranberry
+788,Segale
+793,Confettura Di Ribes
+795,Melassa
+798,Fiocchi Di Cocco
+799,Succo Di Pesca
+800,Spezzato Di Mais
+812,Sciroppo Di Zucchero
+834,Birra
+851,Latte Concentrato Zuccherato
+852,Succo D'Arancia
+870,Succo Di Ananas
+872,Farina Di Grano Saraceno
+876,Pasta Di Mandorle
