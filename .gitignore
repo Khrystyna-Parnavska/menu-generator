@@ -1,14 +1,17 @@
-# Python
 __pycache__/
 *.py[cod]
+*.cnf
 .venv
 .env
 env/
 venv/
 
+#exceptions
+!docker/my.cnf
+
 # Docker & DB
 menu_generator_data/
-
+backups/
 
 # IDE
 .vscode/
@@ -23,3 +26,4 @@ menu.py
 recipes.py
 categories.py
 utils.py
+shopping.py
