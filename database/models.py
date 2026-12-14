@@ -28,8 +28,8 @@ class BaseModel:
             finally:
                 cursor.close()
                 db.close()
-        self.columns = results
-        return results
+            self.columns = results
+            return results
 
     def run_query(self, query, params:tuple = ()):
         """

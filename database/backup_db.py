@@ -5,6 +5,10 @@ from pathlib import Path
 import os
 import shutil
 from db_connector import create_connection
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+cnf_path = BASE_DIR / "mysql_backup.cnf"
 
 DB_NAME = os.getenv('DB_NAME')
 BACKUP_DIR = Path("backups")
@@ -48,15 +52,16 @@ def create_backup(required_tables=("Shopping_list_invites",), safety_restore=Fal
     sql_file = BACKUP_DIR / f"{DB_NAME}_{ts}.sql"
     gz_file = BACKUP_DIR / f"{DB_NAME}_{ts}.sql.gz"
 
-    cnf = os.getenv("MYSQL_BACKUP_CNF")
-    if not cnf and os.name == "nt":
-        raise RuntimeError("MYSQL_BACKUP_CNF is not set, so mysqldump has no credentials.")
-    
-    cmd = [find_mysqldump()]
-    if cnf:
-        cmd.append(f"--defaults-extra-file={cnf}")   # must come first
+    cnf = os.getenv("MYSQL_BACKUP_CNF") or str(cnf_path)
+    if not Path(cnf).is_absolute():
+        cnf = str(BASE_DIR / cnf)          # resolve relative values against the script folder
+    if not Path(cnf).exists():
+        raise RuntimeError(f"mysqldump credentials file not found: {cnf}")
+
+    cmd = [find_mysqldump(), f"--defaults-extra-file={cnf}"]   # must come first
     cmd += [
-        "--single-transaction", "--routines", "--triggers", "--events",
+        "--single-transaction", "--no-tablespaces",
+        "--routines", "--triggers", "--events",
         f"--result-file={sql_file}",
         DB_NAME,
     ]

@@ -233,7 +233,6 @@ function validateAndMatchCategory(input) {
 }
 
 function addManualItem() {
-    const ingId = document.getElementById('ingredientId').value;
     const name = document.getElementById('manual-name').value;
     const catId = document.getElementById('categoryId').value;
     const selectedOption = document.querySelector('.option.selected');
@@ -292,8 +291,8 @@ function addManualItem() {
                       font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
                       padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield;">
 
-        <button type="button" onclick="deleteRow(this, null)">&times;</button>
-                style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; width: 100%; padding: 0;">&times;</button>
+        <button type="button" onclick="deleteRow(this, null)"
+        style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; width: 100%; padding: 0;">&times;</button>
     `;
 
     itemsContainer.prepend(row);

@@ -28,14 +28,12 @@ import os
 import secrets
 
 
-UPLOAD_FOLDER = 'static/uploads'
-
 meal_model = BaseModel('Meals')
 menu_model = BaseModel('Menus')
 menu_meals_model = BaseModel('Menu_meals')
 users_model = BaseModel('Users')
 recipe_model = BaseModel('Recipes')
-ing_model = BaseModel('Ingredients')
+#ing_model = BaseModel('Ingredients')
 recipe_ingredients_model = BaseModel('Recipes_Ingredients')
 favorites_recipes_model = BaseModel('User_favorite_recipes')
 recipe_categories_model = BaseModel('Recipe_categories')
@@ -48,6 +46,8 @@ feedback_model = BaseModel('Feedback')
 ingredients_categories_map = BaseModel('Ingredients_categories_map')
 languages_model = BaseModel('Languages')
 ingredients_model = BaseModel('Ingredients')
+
+UPLOAD_FOLDER = 'static/uploads'
 
 app = Flask(__name__)
 
@@ -87,6 +87,30 @@ def load_user(user_id):
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+
+def fetch_existing_translates():
+    existing_translates = languages_model.run_query(f"SELECT l.code FROM Languages l JOIN Translations t ON t.language_id=l.id")
+    if existing_translates and isinstance(existing_translates, list):
+                existing_translates = [lang['code'] for lang in existing_translates if isinstance(lang, dict)]
+    print(f"Valid languages: {existing_translates}")
+    return existing_translates
+
+TRANSLATIONS = fetch_existing_translates()
+TRANSLATIONS.append('name') # for english as original
+ALLOWED_LANGS = TRANSLATIONS
+
+def fetch_user_language(user_id):
+    user = users_model.filter_by({'id':user_id})
+    user_lang_id = user[0]['language_id']
+    if user_lang_id:
+        user_lang = str(languages_model.filter_by({'id':user_lang_id})[0]['code'])
+    
+        existing_translates = fetch_existing_translates()
+        
+        if user_lang in existing_translates:
+            return user_lang
+    return 'name'
 
 
 def send_email(to, subject, body):
@@ -1379,21 +1403,6 @@ def history():
     return render_template('history.html', history=history)
 
 
-def fetch_user_language(user_id):
-    user = users_model.filter_by({'id':user_id})
-    user_lang_id = user[0]['language_id']
-    if user_lang_id:
-        user_lang = str(languages_model.filter_by({'id':user_lang_id})[0]['code'])
-        existing_translates = languages_model.run_query(f"SELECT l.code FROM Languages l JOIN Translations t ON t.language_id=l.id")
-
-        if existing_translates and isinstance(existing_translates, list):
-            existing_translates = [lang['code'] for lang in existing_translates if isinstance(lang, dict)]
-            
-        if user_lang in existing_translates:
-            return user_lang
-    return 'name'
-
-
 @app.route('/shopping-list', methods=['GET', 'POST'])
 @app.route('/shopping-lists/<int:shop_list_id>', methods=['GET', 'POST'])
 @app.route('/shopping-list/<int:menu_id>', methods=['GET', 'POST'])
@@ -1491,19 +1500,25 @@ def shopping_list(menu_id=None, shop_list_id=None):
             data['user_id'] = user_id
 
             # Check if ingredient exists in DB
-            ingr_by_name = ingredients_model.run_query(
-                "SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s)", (data['name'],))
 
+            if user_lang not in ALLOWED_LANGS:
+                raise ValueError(f"Invalid language: {user_lang}")
+
+            query = f"SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s) OR LOWER(`{user_lang}`) = LOWER(%s)"
+            params = (data['name'], data['name'])
+            ingr_by_name = ingredients_model.run_query(query, params)
+            name = data.pop('name').title()
             if ingr_by_name:
                 data['ingredient_id'] = ingr_by_name[0]['id']
             else:
                 ingredient_id = ingredients_model.insert({
                     'created_by_user_id': data['user_id'],
-                    user_lang: data['name']})
+                    user_lang: name,
+                    'name': name})
                 data['ingredient_id'] = ingredient_id
+                
                 ingredients_categories_map.insert(data)
 
-            del data['name']
             data['units'] = units[i].strip().lower() if units[i] else None
             data['price'] = float(prices[i]) if prices[i] != '' else 0.0
             data['if_checked'] = int(checked_values[i]) if checked_values[i] != '' else 0
@@ -1513,9 +1528,9 @@ def shopping_list(menu_id=None, shop_list_id=None):
             where_clause, params = shopping_list_items_model.get_where_clause_from_dict(data)
             where_clause += ' AND deleted_at IS NULL'
             is_same = shopping_list_items_model.select_all(where=where_clause, params=params)
-            if is_same: 
-                shopping_list_items_model.delete(is_same[0]['id'])
-            shopping_list_items_model.insert(data)
+            if not is_same:
+                shopping_list_items_model.insert(data)
+            
 
         return redirect(url_for('shopping_list', shop_list_id=shopping_list_id, shop_list_name=shop_list_name))
 
@@ -1524,7 +1539,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
     db_query = f"""
         SELECT
             sli.id,
-            COALESCE(i.{user_lang}, i.name) as name,
+            COALESCE(i.{user_lang}, i.name, sli.item_name) as name,
             sli.measure, sli.units, sli.price, sli.if_checked,
             ic.name as category,
             sli.category_id,
