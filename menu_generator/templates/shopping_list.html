@@ -1,0 +1,427 @@
+{% extends "base.html" %}
+{% block body %}
+
+<datalist id="existing-ingredients">
+    {% for ing in all_ingredients %}
+        <option value="{{ ing.name }}">
+    {% endfor %}
+</datalist>
+
+<datalist id="existing-units">
+    {% for unit in all_units %}
+        <option value="{{ unit.name }}">
+    {% endfor %}
+</datalist>
+
+<div class="selection-container" style="max-width: 900px; margin: 0 auto; padding: 10px;">
+    {% if invite_id %}
+        <p style="margin-top: 10px; font-size: 0.9em; color: #e0e0e0; opacity: 0.8; text-align: center;">
+            You are viewing a shared shopping list. Changes you make will be visible to others with access.<br>
+            Save this list to your account by clicking "Save to My Lists".
+        </p>
+        
+    {% else %}
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 20px; margin-bottom: 30px; box-sizing: border-box;">
+        <div style="display: flex; flex-direction: column; gap: 15px; width: 100%;">
+            
+            <div style="width: 100%; position: relative;">
+                <label class="custom-label">Item Name</label>
+                <input type="text" id="manual-name" class="custom-input" list="existing-ingredients" oninput="validateAndMatchCategory(this)" style="width: 100%; box-sizing: border-box;">
+                
+                <small id="manual-warning" style="display:none; color: var(--text-pink); position: absolute; bottom: -18px; left: 0; font-size: 10px; font-weight: bold; white-space: nowrap;">
+                    New item! Please select a category.
+                </small>
+            </div>
+            
+            <div style="width: 100%;">
+                <label class="custom-label">Category</label>
+                <div class="custom-select">
+                    <div class="select-trigger" onclick="toggleDropdown()">-- Pick Category --</div>
+                    <div class="select-panel" id="categoryPanel" style="display: none;">
+                        {% for main_name, subcats in grouped_categories.items() %}
+                        <div class="group collapsed">
+                            <div class="group-header" onclick="toggleGroup(this)">
+                                <span class="arrow">▾</span> {{ main_name }}
+                            </div>
+                            <div class="group-items">
+                                {% for cat in subcats %}
+                                <div class="option" data-value="{{ cat.id }}" onclick="selectOption(this)">{{ cat.name }}</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <input type="hidden" name="category_id" id="categoryId">
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 10px; align-items: flex-end; width: 100%;">
+                <div style="flex: 1;">
+                    <label class="custom-label">Qty</label>
+                    <input type="number" step="0.01" id="manual-measure" class="custom-input" placeholder="Qty" style="width: 100%; box-sizing: border-box;">
+                </div>
+                <div style="flex: 1;">
+                    <label class="custom-label">Unit</label>
+                    <input type="text" id="manual-unit" class="custom-input" list="existing-units" style="width: 100%; box-sizing: border-box;">
+                </div>
+                <div style="flex: 1;">
+                    <label class="custom-label">Price</label>
+                    <input type="number" step="0.01" id="manual-price" class="custom-input" placeholder="Price" style="width: 100%; box-sizing: border-box;">
+                </div>
+                <button type="button" onclick="addManualItem()" class="submit-btn" style="height: 44px; width: 44px; min-width: 44px; margin: 0; padding: 0; flex: 0 0 auto; font-size: 20px; line-height: 1; border-radius: 50%;">
+                    +
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    <form id="shopping-form" method="POST">
+        <input type="hidden" name="shop_list_id" value="{{ shop_list_id }}">
+        <div class="form-group" style="margin-bottom: 30px; max-width: 500px; margin-left: auto; margin-right: auto;">
+            <label class="custom-label">Shopping List Name</label>
+            
+            <input type="text" name="shop_list_name" class="custom-input" 
+                placeholder="e.g., Weekly Groceries, BBQ Party..." 
+                value="{{ shop_list_name if shop_list_name else '' }}" required 
+                style="text-align: center; font-weight: bold; border: 1px solid var(--accent-purple);">
+            
+            <div id="total-price" style="text-align: right; font-weight: bold; color: var(--text-pink); margin: 10px 0;">
+                Total: €0.00
+            </div>
+        </div>
+        {% if invite_id %}
+        <div style="text-align: center; margin-bottom: 20px;">
+            <button type="submit" formaction="{{ url_for('shopping_lists.save_shared_list', shopping_list_id=shop_list_id, invite_id=invite_id) }}" formnovalidate class="submit-btn" style="margin-top: 10px;">Save to My Lists</button>
+        </div>
+        {% endif %}
+        <div id="shopping-list-container">
+            {% for category, items in grouped_items.items() %}
+            <div class="category-section" id="section-{{ category|replace(' ', '-')|lower }}" data-category-id="{{ items[0].category_id }}">
+                <h4 style="color: var(--accent-purple); border-bottom: 1px solid rgba(255,255,255,0.1);">{{ category }}</h4>
+                <div class="items-container">
+                    {% for item in items %}
+                    <div class="shopping-row" style="
+                        display: grid;
+                        grid-template-columns: 24px minmax(0, 1fr) 56px 48px 64px 28px;
+                        align-items: center;
+                        gap: 6px;
+                        padding: 8px 4px;
+                        border-bottom: 1px solid rgba(255,255,255,0.08);">
+                        <!-- checkbox -->
+                        
+                        <input type="checkbox" name="item_checked_display[]" {{ 'checked' if item.if_checked else '' }}
+                            onchange="toggleCheck(this)"
+                            style="width: 18px; height: 18px; margin: 0;">
+
+                        <!-- name: truncates instead of pushing other columns -->
+                        <span class="item-name-text" onclick="this.style.whiteSpace = this.style.whiteSpace === 'normal' ? 'nowrap' : 'normal'"
+                            style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: white; cursor: pointer; {{ 'text-decoration: line-through; opacity: 0.5;' if item.if_checked else '' }}">
+                            {{ item.name }}
+                        </span>
+
+                        <!-- measure -->
+                        <input type="number" step="0.01" default="1" name="item_measures[]" value="{{ item.measure  or '1'}}" oninput="updateTotal()"
+                            style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+                                    border-radius: 4px; color: var(--text-pink); text-align: center;
+                                    font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
+                                    padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield; margin: 0;">
+
+                        <!-- unit -->
+                        <input type="text" name="item_units[]" value="{{ item.units  or 'Pcs'}}" list="existing-units" placeholder="unit"
+                            style="background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.15);
+                                    color: white; text-align: center; font-size: 13px;
+                                    width: 100%; min-width: 0; padding: 8px 2px;">
+
+                        <!-- price -->
+                        <input type="number" step="0.01" name="item_prices[]"
+                            value="{{ '%.2f'|format(item.price) if item.price is not none else '' }}"
+                            placeholder="€" oninput="updateTotal()"
+                            style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+                                    border-radius: 4px; color: var(--text-pink); text-align: center;
+                                    font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
+                                    padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield;">
+
+                        <!-- delete -->
+                        <button type="button" onclick="deleteRow(this, {{ item.id or 'null' }})"
+                            style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px;
+                                    width: 100%; padding: 0;">&times;</button>
+                                
+                        <!-- hidden inputs -->
+                        <input type="hidden" name="item_names[]" value="{{ item.name }}">
+                        <input type="hidden" name="item_category_ids[]" value="{{ item.category_id }}">
+                        <input type="hidden" name="item_checked[]" value="{{ 1 if item.if_checked else 0 }}">
+                        <input type="hidden" name="item_ids[]" value="{{ item.ingredient_id }}">
+                    </div>
+
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% if not grouped_items %}
+            <p id="empty-message" style="text-align: center; color: #e0e0e0; opacity: 0.8; margin-top: 20px;">
+                No items yet. Add some using the form above!
+            </p>
+        {% endif %}
+        {% if not invite_id %}
+        <button type="submit" class="submit-btn btn-save">Save</button>
+        {% endif %}
+    </form>
+
+    <div class="action-row">
+        <div class="action-wrapper">
+            <button type="button" onclick="toggleMenu('send-user-list')" class="submit-btn btn-pink">Send to User</button>
+            <div id="send-user-list" class="popup-menu" style="display: none; left: 0;">
+                <form method="POST" action="{{ url_for('shopping_lists.send_to_user', list_id=shop_list_id) }}">
+                    <input type="text" name="user_name" class="input-field" placeholder="Username..." required autocomplete="off">
+                    <button type="submit" class="submit-btn btn-pink">Send</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="action-wrapper">
+            <button type="button" onclick="toggleMenu('share-list')" class="submit-btn btn-pink">Share</button>
+            <div id="share-list" class="popup-menu" style="display: none; right: 0;">
+                <button type="button" onclick="savePdf()" style="display:block; width:100%; text-align:left; background:none; border:none; color:white; padding:10px; cursor:pointer; border-radius:6px;">
+                    📄 Save as PDF
+                </button>
+                <button type="button" onclick="shareAsLink()" style="display:block; width:100%; text-align:left; background:none; border:none; color:white; padding:10px; cursor:pointer; border-radius:6px;">
+                    🔗 Share as Link
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+// Logic fix: Ensure variable name matches Python's 'ing_map'
+const ingMap = {{ ing_map | tojson | safe }};
+const shopListId = {{ shop_list_id | tojson | safe }};
+
+function validateAndMatchCategory(input) {
+    const val = input.value.toLowerCase().trim();
+    const categoryIdInput = document.getElementById('categoryId');
+    const trigger = document.querySelector('.select-trigger');
+    const warning = document.getElementById('manual-warning');
+    
+    if (val === "") {
+        warning.style.display = 'none';
+        input.style.borderColor = "";
+        return;
+    }
+
+    if (ingMap[val]) {
+        // ITEM EXISTS: Auto-select category and hide warning
+        const catId = ingMap[val];
+        categoryIdInput.value = catId;
+
+        // Find the matching option to restore its label + highlight it
+        const matchedOption = document.querySelector(`.option[data-value="${catId}"]`);
+        if (matchedOption) {
+            document.querySelectorAll('.option.selected').forEach(o => o.classList.remove('selected'));
+            matchedOption.classList.add('selected');
+            trigger.textContent = matchedOption.textContent;
+        }
+
+        warning.style.display = 'none';
+        input.style.borderColor = "";
+    } else {
+        // ITEM IS NEW: Show warning and highlight the input
+        warning.style.display = 'block';
+        input.style.borderColor = "var(--text-pink)";
+    }
+}
+
+function addManualItem() {
+    const name = document.getElementById('manual-name').value;
+    const catId = document.getElementById('categoryId').value;
+    const selectedOption = document.querySelector('.option.selected');
+    const catName = selectedOption ? selectedOption.textContent : '';
+    const measure = document.getElementById('manual-measure').value || 0;
+    const unit = document.getElementById('manual-unit').value || '';
+    const price = document.getElementById('manual-price').value || '';
+
+    if (!name || !catId) {
+        alert("Please enter a name and select a category.");
+        return;
+    }
+
+    let section = document.querySelector(`.category-section[data-category-id="${catId}"]`);
+    if (!section) {
+        const container = document.getElementById('shopping-list-container');
+        section = document.createElement('div');
+        section.className = 'category-section';
+        section.dataset.categoryId = catId;
+        section.id = `section-${catName.toLowerCase().replace(/\s+/g, '-')}`;
+        section.innerHTML = `
+            <h4 style="color: var(--accent-purple); border-bottom: 1px solid rgba(255,255,255,0.1); margin-top:20px;">${catName}</h4>
+            <div class="items-container"></div>
+        `;
+        container.appendChild(section);
+    }
+
+    const itemsContainer = section.querySelector('.items-container');
+
+    const row = document.createElement("div");
+    row.className = "shopping-row";
+    row.style = "display: grid; grid-template-columns: 24px minmax(0, 1fr) 56px 48px 64px 28px; align-items: center; gap: 6px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.08);";
+
+    row.innerHTML = `
+        <input type="checkbox" onchange="toggleCheck(this)" style="width: 18px; height: 18px; margin: 0;">
+
+        <span class="item-name-text" onclick="this.style.whiteSpace = this.style.whiteSpace === 'normal' ? 'nowrap' : 'normal'"
+            style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: white; cursor: pointer;">
+            ${escapeHtml(name)}
+        </span>
+
+        <input type="number" step="0.01" name="item_measures[]" value="${measure || '1'}" oninput="updateTotal()"
+               style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+                      border-radius: 4px; color: var(--text-pink); text-align: center;
+                      font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
+                      padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield; margin: 0;">
+
+        <input type="text" name="item_units[]" value="${escapeHtml(unit || 'Pcs')}" list="existing-units" placeholder="unit"
+               style="background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.15);
+                      color: white; text-align: center; font-size: 13px;
+                      width: 100%; min-width: 0; padding: 8px 2px;">
+
+        <input type="number" step="0.01" name="item_prices[]" value="${price}" placeholder="€" oninput="updateTotal()"
+               style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+                      border-radius: 4px; color: var(--text-pink); text-align: center;
+                      font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
+                      padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield;">
+
+        <button type="button" onclick="deleteRow(this, null)"
+        style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; width: 100%; padding: 0;">&times;</button>
+    `;
+
+    itemsContainer.prepend(row);
+    document.getElementById('empty-message')?.remove();
+
+    row.insertAdjacentHTML('beforeend', `
+        <input type="hidden" name="item_ids[]" value="">
+        <input type="hidden" name="item_names[]" value="${escapeHtml(name)}">
+        <input type="hidden" name="item_category_ids[]" value="${catId}">
+        <input type="hidden" name="item_checked[]" value="0">
+    `);
+
+    updateTotal();
+
+    document.getElementById('manual-name').value = '';
+    document.getElementById('manual-measure').value = '';
+    document.getElementById('manual-unit').value = '';
+    document.getElementById('manual-price').value = '';
+
+    document.getElementById('categoryId').value = '';
+    document.querySelector('.select-trigger').textContent = '-- Pick Category --';
+    document.querySelectorAll('.option.selected').forEach(o => o.classList.remove('selected'));
+}
+function updateTotal() {
+    const priceInputs = document.querySelectorAll('input[name="item_prices[]"]');
+    let total = 0;
+    priceInputs.forEach(input => {
+        const val = parseFloat(input.value);
+        if (!isNaN(val)) total += val;
+    });
+    document.getElementById('total-price').textContent = `Total: €${total.toFixed(2)}`;
+}
+
+document.addEventListener('DOMContentLoaded', updateTotal);
+
+function toggleCheck(checkbox) {
+    const row = checkbox.closest('.shopping-row');
+    if (!row) return;
+
+    // sync the hidden field that actually gets submitted
+    const hiddenChecked = row.querySelector('input[name="item_checked[]"]');
+    if (hiddenChecked) {
+        hiddenChecked.value = checkbox.checked ? '1' : '0';
+    }
+
+    // visual feedback: strike through the name when checked
+    const nameSpan = row.querySelector('.item-name-text');
+    if (nameSpan) {
+        nameSpan.style.textDecoration = checkbox.checked ? 'line-through' : 'none';
+        nameSpan.style.opacity = checkbox.checked ? '0.5' : '1';
+    }
+}
+
+
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('.action-wrapper')) {
+        document.querySelectorAll('.popup-menu').forEach(m => m.style.display = 'none');
+    }
+});
+
+function toggleMenu(id) {
+    ['send-user-list', 'share-list'].forEach(menuId => {
+        const el = document.getElementById(menuId);
+        el.style.display = (menuId === id && el.style.display === 'none') ? 'block' : 'none';
+    });
+    if (id === 'send-user-list') {
+        const input = document.querySelector('#send-user-list input[name="user_name"]');
+        if (input) input.focus();
+    }
+}
+
+async function shareAsLink() {
+    try {
+        const res = await fetch(`/shopping-list/${shopListId}/share-link`, { method: 'POST' });
+        const data = await res.json();
+        await navigator.clipboard.writeText(data.share_url);
+        alert('Link copied to clipboard!');
+    } catch (err) {
+        alert('Could not create share link.');
+        console.error(err);
+    }
+    document.getElementById('share-list').style.display = 'none';
+}
+
+function savePdf() {
+    const link = document.createElement('a');
+    link.href = `/shopping-lists/${shopListId}/pdf`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    document.getElementById('share-list').style.display = 'none';
+}
+
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML.replace(/"/g, '&quot;');
+}
+
+
+async function deleteRow(btn, itemId) {
+    const row = btn.closest('.shopping-row');
+
+    if (itemId) {
+        try {
+            const res = await fetch(`/shopping-items/${itemId}/delete`, { method: 'POST' });
+            if (!res.ok) throw new Error(res.status);
+        } catch (err) {
+            alert(`Could not delete item ${itemId}. Please try again.`);
+            return;
+        }
+    }
+
+    row.remove();
+    updateTotal();
+}
+
+
+// Close when clicking outside
+document.addEventListener('click', (e) => {
+    const wrapper = document.querySelector('.custom-select');
+    if (wrapper && !wrapper.contains(e.target)) {
+        document.getElementById('categoryPanel').style.display = 'none';
+        wrapper.classList.remove('open');
+    }
+});
+
+document.querySelectorAll('.group').forEach(g => g.classList.add('collapsed'));
+</script>
+{% endblock %}

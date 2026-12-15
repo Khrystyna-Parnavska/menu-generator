@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block head %}
+    <title>{{ recipe.name }} - Details</title>
+{% endblock %}
+
+{% block body %}
+<div class="selection-container" style="max-width: 1000px; margin: 0 auto; padding: 20px;">
+
+    <div class="meal-card recipe-header-card ">
+        {% if recipe.thumb %}
+            <img src="{{ recipe.thumb }}" alt="{{ recipe.name }}" class="recipe-header-img">
+        {% else %}
+            <div class="recipe-header-img placeholder-bg"></div>
+        {% endif %}
+        
+        <div class="recipe-header-info">
+            <h1 class="recipe-title">{{ recipe.name }}</h1>
+            
+            <div class="recipe-stats-container">
+                <div class="stat-row">
+                    <span class="time-badge">⏱ {{ recipe.prep_time }}</span>
+                    <span class="stat-label">Preparation Time</span>
+                </div>
+                
+                <div class="stat-row">
+                    <span class="time-badge">🔥 {{ recipe.cooking_time }}</span>
+                    <span class="stat-label">Cooking Time</span>
+                </div>
+                
+                <div class="stat-row">
+                    <span class="time-badge">🍽 {{ recipe.n_portions }}</span>
+                    <span class="stat-label">Servings</span>
+                </div>
+
+                {% if recipe.area %}
+                <div class="stat-row">
+                    <span class="time-badge">🌍 {{ recipe.area }}</span>
+                    <span class="stat-label">Region</span>
+                </div>
+                {% endif %}
+                <div style="display: flex; flex-direction: column; gap: 2px; width: 100%;">
+                    <div class="favorite-action-container" style="margin-bottom: 0px;">
+                        <form action="{{ url_for('recipes.remove_favorite' if recipe.id in favorite_ids else 'recipes.add_favorite', recipe_id=recipe.id) }}" method="POST">
+                            <button type="submit" class="card-btn favorite-btn {{ 'is-favorite' if recipe.id in favorite_ids else '' }}" style="border-radius: 50px;">
+                                {{ "Remove Favorite" if recipe.id in favorite_ids else "Add Favorite" }}
+                            </button>
+                        </form>
+                    </div>
+                    <div style="margin: 0; ">
+                    {% if recipe.created_by_user_id == user_id %}
+                        <form action="{{ url_for('recipes.edit_recipe', recipe_id=recipe.id) }}" method="GET">
+                            <button type="submit" class="submit-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Edit Recipe</button>
+                        </form>
+                        <form action="{{ url_for('recipes.delete_recipe', recipe_id=recipe.id) }}" method="POST">
+                            <button type="submit" class="submit-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Delete Recipe</button>
+                        </form>
+
+                    {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+   <div class="recipe-grid-container">
+        
+        <div class="meal-card" style="display: block; padding: 25px;">
+            <h3 style="border-bottom: 2px solid var(--bright-purple); padding-bottom: 10px; margin-top: 0;">Ingredients</h3>
+            <ul style="list-style: none; padding: 0; margin-top: 15px;">
+                {% for item in recipe_ingredients %}
+                <li style="padding: 10px 0; border-bottom: 1px solid var(--accent-purple); display: flex; justify-content: space-between; font-size: 1.05em;">
+                    <span style="margin: 0 20px 0 0;">{{ item.ingredient_name }}</span>
+                    <div style="display: flex; flex-direction: row; align-items: flex-end; gap: 4px; margin-left: auto;">
+                        <span style="color: grey;">{{ item.prep_notes }}</span>
+                        <span style="color: var(--text-pink); font-weight: bold;">{{ item.measure }} {{ item.unit_name }}</span>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="meal-card" style="display: block; padding: 25px;">
+            <h3 style="border-bottom: 2px solid var(--bright-purple); padding-bottom: 10px; margin-top: 0;">Instructions</h3>
+        
+        <div class="form-group" style="margin-top: 15px; padding: 10px;">
+            <textarea 
+                name="instructions[]" 
+                class="custom-input description-box" 
+                style="width: 100%; min-height: 550px; border: none; background: transparent; padding: 0;"
+                readonly>{{ recipe['instructions'] or 'No instructions available for this recipe.' }}</textarea>
+        </div>
+                
+                <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 15px;">
+                    {% if meal_index != -1 %}
+                        <form action="{{ url_for('recipes.select_recipe', meal_index=meal_index, recipe_id=recipe.id, menu_id=menu_id) }}" method="POST">
+                            <input type="hidden" name="meal_index" value="{{ meal_index }}">
+                            <input type="hidden" name="menu_id" value="{{ menu_id }}">
+                            <button type="submit" class="submit-btn" style="width: 100%; padding: 12px;">Add to Daily Menu</button>
+                        </form>
+                    {% endif %}
+                    
+                    {% if recipe.youtube %}
+                        <a href="{{ recipe.youtube }}" target="_blank" class="nav-btn" style="background: #c4302b; text-align: center; text-decoration: none;">📺 Watch Tutorial</a>
+                    {% endif %}
+                    
+                    {% if recipe.source_url %}
+                        <a href="{{ recipe.source_url }}" target="_blank" class="nav-btn" style="text-align: center; text-decoration: none;">📖 Original Source</a>
+                    {% endif %}
+                </div>
+            </div>
+
+            <a href="javascript:history.back()" style="text-align: center; color: var(--text-pink); text-decoration: none; font-size: 1em;">← Back to Search</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

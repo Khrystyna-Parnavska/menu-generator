@@ -10,11 +10,10 @@ venv/
 !docker/my.cnf
 
 # Docker & DB
+docker-compose.yml
 menu_generator_data/
 backups/
 
 # IDE
 .vscode/
-
-# my files
-my_flask_app/
+app.py

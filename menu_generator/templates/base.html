@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <header>
+        <div class="logo-section" style="min-height: 60px;">
+                <button id="menu-toggle" style="background:none; border:none; color:white; font-size:1.5rem; margin-right:10px; cursor:pointer;">☰</button>
+                <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Menu Generator" style="height: 64px; border-radius: 8px; margin-right: 8px;">
+                <span style="font-size: 1.5rem;">Menu Generator</span>
+        </div>
+        <div class="header-profile">
+            {% if current_user.is_authenticated %}
+                <span style="color:var(--text-pink);">Hello, {{ current_user.username }}!</span>
+                <a href="{{ url_for('user.profile') }}" style="color:var(--text-pink);">Profile</a>
+                <a href="{{ url_for('auth.logout') }}" style="color:var(--text-blue);">Logout</a>
+                <a href="{{ url_for('user.user_feedback') }}" style="color:var(--text-pink);">Send Feedback </a>
+            {% else %}
+                <a href="{{ url_for('auth.signup') }}" style="color:var(--text-pink);">Sign up</a>
+                <a href="{{ url_for('auth.signin') }}" style="color:var(--text-pink);">Log in</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="app-container">
+        <div class="sidebar" id="sidebar">
+                <a href="{{ url_for('menus.menu') }}" class="nav-btn">My Daily Menu</a>
+                <a href="{{ url_for('recipes.manual_search') }}" class="nav-btn">Explore</a>
+                <a href="{{ url_for('shopping_lists.manage_shopping_lists') }}" class="nav-btn">Shopping Lists</a>
+                <a href="{{ url_for('journals.journal') }}" class="nav-btn">Journal</a>
+                <a href="{{ url_for('menus.history') }}" class="nav-btn">History</a>
+                <a href="{{ url_for('user.preferences') }}" class="nav-btn">Preferences</a>
+                <a href="{{ url_for('recipes.favorites') }}" class="nav-btn">Favorites</a>
+                <a href="#" class="nav-btn">Statistics</a>
+            {% if current_user.is_authenticated %}
+                <span style="color:var(--text-pink); text-align: center; margin: 15px 0 15px 0;">Hello, {{ current_user.username }}!</span>
+                <a href="{{ url_for('user.profile') }}" class="nav-btn" style="margin-bottom: 15px;">Profile</a>
+                <a href="{{ url_for('auth.logout') }}" class="nav-link">Logout</a>
+                <a href="{{ url_for('user.user_feedback') }}" class="nav-link">Send Feedback </a>
+            {% else %}
+                <a href="{{ url_for('auth.signin') }}" class="nav-link">Sign in</a>
+            {% endif %}
+
+        </div>
+        
+        <main class="main-content">
+            <div class="flash-container" style="max-width: 600px; margin: 10px auto;">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                <div class="flash-message {{ category }}" style="
+                        padding: 15px; 
+                        margin-bottom: 10px; 
+                        border-radius: 8px; 
+                        color: white;
+                        text-align: center;
+                        background-color: {% if category == 'error' %}#ff4d4d{% elif category == 'success' %}#2ecc71{% else %}#3498db{% endif %};
+                        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+                        animation: fadeIn 0.5s;">
+                    {{ message }}
+                </div>
+                {% endfor %}
+            {% endif %}
+            {% endwith %}
+            </div>
+        {% block body %}{% endblock %}
+        </main>
+    </div>
+
+<script src="{{ url_for('static', filename='js/common.js') }}" defer>
+    const menuToggle = document.getElementById('menu-toggle');
+    const sidebar = document.getElementById('sidebar');
+
+    menuToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('active');
+    });
+
+    // Wait for the page to load
+    setTimeout(function() {
+        const flashes = document.querySelectorAll('.flash-message');
+        flashes.forEach(function(flash) {
+            flash.style.transition = "opacity 0.5s ease";
+            flash.style.opacity = "0";
+            setTimeout(() => flash.remove(), 500);
+        });
+    }, 4000); // 4000ms = 4 seconds
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
