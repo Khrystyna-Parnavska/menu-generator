@@ -61,7 +61,9 @@ def menu():
 
         # 5. Structure it into the {menu_id: {date: [meals]}} format expected by menu.html
         menu_drafts_formatted.append({m_id: {m_date: meals}})
-
+        
+    for menu in menu_drafts_formatted:
+        print(menu)
     return render_template('menu.html',
                            all_meals=all_meals,
                            menus=menu_drafts_formatted)
@@ -124,7 +126,6 @@ def init_plan():
                 JOIN Meals m ON mm.meal_id = m.id
                 WHERE mm.menu_id = %s
                 AND mm.deleted_at IS NULL
-                AND m.deleted_at IS NULL
 
             """
             menu_meals = menu_meals_model.run_query(query_meals, (menu_id,))

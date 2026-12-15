@@ -72,7 +72,7 @@
                                             <button type="submit" class="card-btn view-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Delete Recipe</button>
                         </form>
                     {% endif %}
-                    {% if meal_index is not none %}
+                    {% if meal_index %}
                         <form action="{{ url_for('menus.update_menu_item') }}" method="POST">
                             <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
                             <input type="hidden" name="menu_id" value="{{ menu_id }}">

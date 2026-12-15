@@ -296,12 +296,12 @@ def delete_shopping_list(shop_list_id):
                                                (shop_list_id, current_user.id))
     if not is_creator:
         flash("You are not the owner of this shopping list.", "error")
-        return redirect(url_for('manage_shopping_lists'))
+        return redirect(url_for('shopping_lists.manage_shopping_lists'))
 
     where_clause = f"shop_list_id = {shop_list_id}"
     shopping_list_items_model.update_with_where(where_clause, {'deleted_at': datetime.utcnow()})
     shopping_list_model.update(shop_list_id, {'deleted_at': datetime.utcnow()})
-    return redirect(url_for('manage_shopping_lists'))
+    return redirect(url_for('shopping_lists.manage_shopping_lists'))
 
 
 @bp.route('/manage-shopping-lists', methods=['GET', 'POST'])

@@ -19,6 +19,7 @@ from menu_generator.database.tables import country_model,\
                             users_model, \
                             languages_model
 from menu_generator.services.utils import fetch_favorites, group_ingredient_categories, fetch_user_language
+from menu_generator.services.menu_utils import match_meal_to_recipe
 from menu_generator.extensions import UPLOAD_FOLDER
 
 bp = Blueprint('recipes', __name__)
@@ -212,7 +213,11 @@ def manual_search(meal_id=None, menu_id=None):
     params = []
     query = "SELECT * FROM Recipes WHERE deleted_at IS NULL"
 
-    valid_meal_ids = {m['id'] for m in meals_from_db}
+    if meals_from_db:
+        valid_meal_ids = {m['id'] for m in meals_from_db}
+    else:
+        valid_meal_ids = []
+
     if meal_id and meal_id in valid_meal_ids:
         col = match_meal_to_recipe(meal_model, meal_id, recipe_model.columns)
         query += f" AND {col} = 1"
@@ -234,11 +239,11 @@ def manual_search(meal_id=None, menu_id=None):
             params.extend(favorite_ids)
         else:
             flash('No recipes in favorites', 'info')
-    print("DEBUG", query)
-    recipes = recipe_model.run_query(query, tuple(params))
-    print("DEBUG: fetched recipes number: ", len(recipes))
-    categories = recipe_categories_model.select_all()
 
+    recipes = recipe_model.run_query(query, tuple(params))
+
+    categories = recipe_categories_model.select_all()
+    print(meal_id)
     return render_template('manual_search.html',
                            recipes=recipes,
                            categories=categories,
