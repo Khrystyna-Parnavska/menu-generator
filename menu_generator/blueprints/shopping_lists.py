@@ -112,6 +112,8 @@ def shopping_list(menu_id=None, shop_list_id=None):
         units = request.form.getlist('item_units[]')
         prices = request.form.getlist('item_prices[]')
         checked_values = request.form.getlist('item_checked[]')
+        comments = request.form.getlist('item_comments[]')
+        
     
 
         cat_ids = request.form.getlist('item_category_ids[]')
@@ -140,6 +142,12 @@ def shopping_list(menu_id=None, shop_list_id=None):
             name = data.pop('name').title()
             if ingr_by_name:
                 data['ingredient_id'] = ingr_by_name[0]['id']
+                # check if there's a category mapping for existing ingredient
+                cat_map_db = ingredients_categories_map.select_columns(['id','category_id'], {'ingredient_id':data['ingredient_id']})[0]
+                cat_id_db = cat_map_db['category_id'] if cat_map_db else None
+                # add mapping if there's none
+                if not cat_id_db:
+                    ingredients_categories_map.update_with_where({'id':cat_map_db['id']}, {'category_id':cat_ids[i]})
             else:
                 ingredient_id = ingredients_model.insert({
                     'created_by_user_id': data['user_id'],
@@ -149,15 +157,17 @@ def shopping_list(menu_id=None, shop_list_id=None):
                 
                 ingredients_categories_map.insert(data)
 
+            data['comment'] = comments[i].strip()[:250] if comments[i] else None
             data['units'] = units[i].strip().lower() if units[i] else None
             data['price'] = float(prices[i]) if prices[i] != '' else 0.0
             data['if_checked'] = int(checked_values[i]) if checked_values[i] != '' else 0
             data['shop_list_id'] = shop_list_id
             data['measure'] = measures[i]
+
             #check if item wasn't chenged in previouse version of shoppinh list
             where_clause, params = shopping_list_items_model.get_where_clause_from_dict(data)
             where_clause += ' AND deleted_at IS NULL'
-            is_same = shopping_list_items_model.select_all(where=where_clause, params=params)
+            is_same = shopping_list_items_model.select_all(where=where_clause, params=tuple(params))
             if not is_same:
                 shopping_list_items_model.insert(data)
             
@@ -170,6 +180,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
         SELECT
             sli.id,
             COALESCE(i.{user_lang}, i.name, sli.item_name) as name,
+            sli.comment,
             sli.measure, sli.units, sli.price, sli.if_checked,
             ic.name as category,
             sli.category_id,
@@ -181,6 +192,8 @@ def shopping_list(menu_id=None, shop_list_id=None):
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_query(db_query, (shopping_list_id,))
+    for item in items:
+        print(item['comment'])
 
     shop_list = shopping_list_model.run_query("SELECT name FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shopping_list_id,))
     shop_list = shop_list[0] if shop_list else None

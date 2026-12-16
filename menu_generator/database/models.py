@@ -60,7 +60,7 @@ class BaseModel:
             self._columns = results
             return results
         
-    def run_query(self, query, params:tuple = ())->list[dict] | None:
+    def run_query(self, query, params:tuple = ())->list[dict] | list[None]:
         """
         Run a given SQL query with optional parameters.
         Args:
@@ -78,11 +78,12 @@ class BaseModel:
                     # COMMIT the changes so they are visible to other queries
                     db.commit()
                     # RETURN the last inserted ID for Foreign Key use
-                    results = cursor.lastrowid # int
+                    results = [cursor.lastrowid,] # int
                 return results
             except Exception as e:
                 print(f"Query Error ({self.table_name}): {e}     with params: {params}")
-                return None
+                print(f"Query: {query}")
+                return [None,]
             finally:
                 # print(f"query executed: {query}")
                 # print(f"with params: {params}")
@@ -92,7 +93,7 @@ class BaseModel:
                 db.close()
         else:
             print("No database available.")
-            return None
+            return [None,]
         
     def delete_all(self):
         """Delete all records from the table."""
@@ -134,13 +135,15 @@ class BaseModel:
         query = f"UPDATE {self.table_name} SET {set_clause} WHERE id = %s"
         return self.run_query(query, values)
 
-    def update_with_where(self, where_clause: str, data: dict):
+    def update_with_where(self, where_params: dict, data: dict):
         """Update a record by its ID.
             where_clause must not contain where
         """
+        where_clause, where_values = self.get_where_clause_from_dict(where_params)
         set_clause = ', '.join([f"{key} = %s" for key in data.keys()])
         query = f"UPDATE {self.table_name} SET {set_clause} WHERE {where_clause}"
-        return self.run_query(query, tuple(data.values()))
+        data_tuple = tuple(where_values.extend(data.values()))
+        return self.run_query(query, data_tuple)
 
     def update_many(self, params: list[tuple]):
         """Update multiple records."""
@@ -173,7 +176,6 @@ class BaseModel:
         table_name = self.table_name
         if not existing_columns:
             return None
-        print(existing_columns)
         for col in cols:
             if col not in existing_columns:
                 print(f"{col} does not exist in {table_name} table!")
@@ -182,23 +184,22 @@ class BaseModel:
         query = f"SELECT {columns} FROM {table_name}"
         if where_params:
             query, values = self._add_where_to_query(query, where_params)
-            return self.run_query(query, values)
+            return self.run_query(query, tuple(values))
         else:
             return self.run_query(query)
         
-
-    def get_where_clause_from_dict(self, conditions:dict)->tuple[str,tuple]:
+    def get_where_clause_from_dict(self, conditions:dict)->tuple[str,list]:
         """Returns (where_clause, params)"""
         conditions_str = ' AND '.join([f"{key} = %s" for key in conditions.keys()])
         where_clause = 'WHERE ' + conditions_str
-        values = tuple(conditions.values())
+        values = conditions.values()
         return where_clause, values
     
     def filter_by(self, conditions:dict):
         """Retrieve records matching given conditions."""
         where_clause, values = self.get_where_clause_from_dict(conditions)
         query = f"SELECT * FROM {self.table_name} {where_clause}"
-        return self.run_query(query, values)
+        return self.run_query(query, tuple(values))
     
     def populate_from_csv(self, file_path, delimiter=',', encoding='utf-8'):
         """

@@ -17,3 +17,33 @@ function selectOption(el) {
     document.querySelector('.custom-select').classList.remove('open');
     document.getElementById('categoryPanel').style.display = 'none';
 }
+
+document.querySelectorAll('textarea[data-counter]').forEach(function (field) {
+    const counter = document.getElementById(field.dataset.counter);
+    const update = function () {
+        counter.textContent = field.value.length;
+        counter.style.color = field.value.length >= field.maxLength * 0.9 ? '#ff8a8a' : '';
+    };
+    field.addEventListener('input', update);
+    update();   // shows the right count when the field is pre-filled (e.g. on an edit page)
+});
+
+const ITEM_ROW = '.shopping-row';   // change to the real class of your row
+
+function toggleComment(btn) {
+    const row = btn.closest(ITEM_ROW);
+    const box = row.querySelector('.comment-box');
+    const opening = box.style.display === 'none';
+    box.style.display = opening ? 'block' : 'none';
+    if (opening) box.querySelector('textarea').focus();
+}
+
+function refreshCommentIcon(field) {
+    const row = field.closest(ITEM_ROW);
+    const hasText = field.value.trim() !== '';
+    row.querySelector('.comment-btn').classList.toggle('has-comment', hasText);
+}
+
+document.addEventListener('input', function (e) {
+    if (e.target.matches('.comment-box textarea')) refreshCommentIcon(e.target);
+});

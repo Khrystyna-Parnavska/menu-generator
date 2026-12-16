@@ -476,6 +476,22 @@ textarea.custom-input[readonly] {
     white-space: nowrap; /* Prevents text from jumping to a second line */
 }
 
+.comment-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    flex-shrink: 0;
+    color: rgba(255, 255, 255, 0.35);      /* no comment: dim outline */
+}
+.comment-btn.has-comment {
+    color: #ff66b2;                         /* has comment: pink and filled */
+}
+.comment-btn.has-comment svg {
+    fill: currentColor;
+}
+
 /* Mobile Fix: Ensure they don't wrap even on small screens */
 @media (max-width: 768px) {
     .stat-row {
