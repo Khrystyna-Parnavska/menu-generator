@@ -1,3 +1,20 @@
+const menuToggle = document.getElementById('menu-toggle');
+    const sidebar = document.getElementById('sidebar');
+
+    menuToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('active');
+    });
+
+    // Wait for the page to load
+    setTimeout(function() {
+        const flashes = document.querySelectorAll('.flash-message');
+        flashes.forEach(function(flash) {
+            flash.style.transition = "opacity 0.5s ease";
+            flash.style.opacity = "0";
+            setTimeout(() => flash.remove(), 500);
+        });
+    }, 4000); // 4000ms = 4 seconds
+
 function toggleGroup(header) {
     header.closest('.group').classList.toggle('collapsed');
 }
