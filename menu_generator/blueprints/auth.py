@@ -25,8 +25,9 @@ def signin():
         where = "WHERE email = %s"
         params = {'email': email,}
         user_data = users_model.select_all(where, params)
+        user_data = user_data[0] if isinstance(user_data, list) and user_data else None
 
-        if user_data and check_password_hash(user_data[0]['password_hash'], password):
+        if user_data and check_password_hash(user_data.get('password_hash'), password):
             user = User(user_data[0]) # Assuming your User class
             users_model.update(user.id, {'timezone': user_timezone})
 
