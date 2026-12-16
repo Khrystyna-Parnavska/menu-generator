@@ -168,7 +168,7 @@ def reset_password_request():
 
             # If user exists, generate token and send email
             token = generate_reset_token(email)
-            reset_link = url_for('reset_password', token=token, _external=True)
+            reset_link = url_for('auth.reset_password', token=token, _external=True)
             send_reset_password_link(email, reset_link)
         else:
             flash('This email is not registered', 'error')
