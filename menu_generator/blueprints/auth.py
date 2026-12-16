@@ -32,7 +32,7 @@ def signin():
             users_model.update(user.id, {'timezone': user_timezone})
 
             # CHECK VERIFICATION STATUS
-            if not user_data[0]['is_verified']:
+            if not user_data['is_verified']:
                 session['unverified_email'] = email
                 flash('Please verify your email before logging in.', 'info')
                 return redirect(url_for('verify_email'))
