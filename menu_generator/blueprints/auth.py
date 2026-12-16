@@ -187,7 +187,7 @@ def reset_password(token):
             if email:
                 users_model.run_query("UPDATE Users SET password_hash = %s WHERE email = %s", (new_password_hash, email))
                 flash('Your password has been reset!', 'success')
-                return redirect(url_for('signin'))
+                return redirect(url_for('auth.signin'))
             else:
                 flash('Error resetting password. Please request a new link for password reset.', 'error')
         else:
