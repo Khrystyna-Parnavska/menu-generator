@@ -28,7 +28,7 @@ def signin():
         user_data = user_data[0] if isinstance(user_data, list) and user_data else None
 
         if user_data and check_password_hash(user_data.get('password_hash'), password):
-            user = User(user_data[0]) # Assuming your User class
+            user = User(user_data)
             users_model.update(user.id, {'timezone': user_timezone})
 
             # CHECK VERIFICATION STATUS
