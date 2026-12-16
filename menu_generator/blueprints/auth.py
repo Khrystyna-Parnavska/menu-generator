@@ -23,7 +23,7 @@ def signin():
         user_timezone = request.form.get('user_timezone', 'UTC')
 
         where = "WHERE email = %s"
-        params =  (email)
+        params =  (email,)
         user_data = users_model.select_all(where, params)
         user_data = user_data[0] if isinstance(user_data, list) and user_data else None
 
