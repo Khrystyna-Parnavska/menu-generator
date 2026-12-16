@@ -204,7 +204,7 @@ def manual_search(meal_id=None, menu_id=None):
     if favs == '1':
         if not current_user.is_authenticated:
             flash("Log in to see your favorite recipes.", "info")
-            return redirect(url_for('manual_search'))
+            return redirect(url_for('recipes.manual_search'))
         else:
             favorite_ids = fetch_favorites(current_user.id, favorites_recipes_model, return_ids_only=True)
 
@@ -277,7 +277,7 @@ def select_recipe(meal_index, recipe_id, menu_id):
         """
         menu_meals_model.run_query(update_query, (recipe_id, menu_id, draft_menu['meal_id']))
 
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 
 @bp.route('/recipe/<int:recipe_id>', methods=['GET', 'POST'])
@@ -345,15 +345,15 @@ def add_recipe():
                 menu_meals_model.run_query(query, (recipe_id, menu_id, meal_type_id))
 
                 # 3. GO BACK TO MENU
-                return redirect(url_for('menu'))
+                return redirect(url_for('menus.menu'))
 
             # Fallback if no session data found
-            return redirect(url_for('manual_search'))
+            return redirect(url_for('recipes.manual_search'))
 
         except Exception as e:
             print(f"Error: {e}")
             flash('Failed to add recipe.', 'error')
-            return redirect(url_for('add_recipe'))
+            return redirect(url_for('recipes.add_recipe'))
     
     data = fetch_data_for_recipe_page_render()
     return render_template('add_recipe.html',
@@ -434,11 +434,11 @@ def save_changes(recipe_id):
                                         recipe_id=recipe_id)
         
         flash('Recipe updated successfully!', 'success')
-        return redirect(url_for('recipe_details', recipe_id=recipe_id))
+        return redirect(url_for('recipes.recipe_details', recipe_id=recipe_id))
     except Exception as e:
         print(f"Error updating recipe: {e}")
         flash('An error occurred while updating the recipe. Please try again.', 'error')
-        return redirect(url_for('edit_recipe', recipe_id=recipe_id))
+        return redirect(url_for('recipes.edit_recipe', recipe_id=recipe_id))
 
 
 @bp.route('/delete-recipe/<int:recipe_id>', methods=['POST'])
@@ -459,15 +459,15 @@ def delete_recipe(recipe_id):
         recipe_model.update_with_where(r_clause, data)
         flash('Recipe deleted successfully!', 'success')
         if from_favorites:
-            return redirect(url_for('favorites'))
+            return redirect(url_for('recipes.favorites'))
 
-        return redirect(url_for('manual_search'))
+        return redirect(url_for('recipes.manual_search'))
     except Exception as e:
         print(f"Error deleting recipe: {e}")
         flash('An error occurred while deleting the recipe. Please try again.', 'error')
         if from_favorites:
-            return redirect(url_for('favorites'))
-        return redirect(url_for('manual_search'))
+            return redirect(url_for('recipes.favorites'))
+        return redirect(url_for('recipes.manual_search'))
 
 
 @bp.route('/favorites')
@@ -489,7 +489,7 @@ def add_favorite(recipe_id):
     """
     favorites_recipes_model.run_query(query, (current_user.id, recipe_id))
 
-    return redirect(request.referrer or url_for('manual_search', meal_index=-1))
+    return redirect(request.referrer or url_for('recipes.manual_search', meal_index=-1))
 
 
 @bp.route('/remove-favorite/<int:recipe_id>', methods=['POST'])
@@ -498,5 +498,5 @@ def remove_favorite(recipe_id):
     where_clause = f"user_id = {current_user.id} AND recipe_id = {recipe_id}"
     favorites_recipes_model.update_with_where(where_clause, {'deleted_at':datetime.utcnow()})
 
-    return redirect(request.referrer or url_for('manual_search', meal_index=-1))
+    return redirect(request.referrer or url_for('recipes.manual_search', meal_index=-1))
 

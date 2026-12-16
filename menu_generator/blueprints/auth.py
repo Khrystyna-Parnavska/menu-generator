@@ -35,10 +35,10 @@ def signin():
             if not user_data['is_verified']:
                 session['unverified_email'] = email
                 flash('Please verify your email before logging in.', 'info')
-                return redirect(url_for('verify_email'))
+                return redirect(url_for('auth.verify_email'))
 
             login_user(user, remember=True, duration=timedelta(days=30))
-            return redirect(url_for('menu'))
+            return redirect(url_for('menus.menu'))
 
         flash('Invalid email or password.', 'error')
     return render_template('signin.html')
@@ -55,23 +55,23 @@ def signup():
         # 1. Basic Validation
         if not all([username, email, password]):
             flash('All fields are required.', 'error')
-            return redirect(url_for('signup'))
+            return redirect(url_for('auth.signup'))
 
         # 2. Password Strength Check
         if not is_password_strong(password):
             flash('Password must be 8+ chars with uppercase, lowercase, number, and special char.', 'error')
-            return redirect(url_for('signup'))
+            return redirect(url_for('auth.signup'))
 
         if password != confirm_password:
             flash('Passwords do not match.', 'error')
-            return redirect(url_for('signup'))
+            return redirect(url_for('auth.signup'))
 
         try:
             # 3. Check if user already exists
             existing_user = users_model.run_query("SELECT id FROM Users WHERE email = %s OR user_name = %s", (email, username))
             if existing_user:
                 flash('Email or Username already registered.', 'error')
-                return redirect(url_for('signup'))
+                return redirect(url_for('auth.signup'))
 
             # 4. Get Role ID safely
             roles = users_model.run_query("SELECT id FROM User_roles WHERE name = 'user'")
@@ -104,12 +104,12 @@ def signup():
                 # If email fails, you might want to delete the user or allow them to "resend" later
                 print(f"Mail Error: {e}")
                 flash("Account created, but we couldn't send the code. Please try signing in to resend.", "warning")
-                return redirect(url_for('signin'))
+                return redirect(url_for('auth.signin'))
 
         except Exception as e:
             print(f"Signup Database Error: {e}")
             flash('An internal error occurred. Please try again.', 'error')
-            return redirect(url_for('signup'))
+            return redirect(url_for('auth.signup'))
 
     return render_template('signup.html') if not current_user.is_authenticated else render_template('profile.html', user=current_user)
 
@@ -118,7 +118,7 @@ def signup():
 def verify_email():
     email = session.get('unverified_email')
     if not email:
-        return redirect(url_for('signup'))
+        return redirect(url_for('auth.signup'))
 
     if request.method == 'POST':
         user_code = request.form.get('code')
@@ -134,7 +134,7 @@ def verify_email():
             users_model.run_query("UPDATE Users SET is_verified = %s WHERE email = %s", (True, email))
             session.pop('unverified_email', None)
             flash('Email verified! You can now log in.', 'success')
-            return redirect(url_for('signin'))
+            return redirect(url_for('auth.signin'))
         else:
             flash('Invalid code. Please check your email.', 'error')
 
@@ -145,7 +145,7 @@ def resend_code():
     email = session.get('unverified_email')
     if not email:
         flash('Session expired. Please sign in to resend code.', 'error')
-        return redirect(url_for('signin'))
+        return redirect(url_for('auth.signin'))
 
     new_code = str(random.randint(100000, 999999))
     users_model.run_query("UPDATE Users SET email_verification_code = %s WHERE email = %s", (new_code, email))
@@ -156,7 +156,7 @@ def resend_code():
                f"Your new code is: {new_code}")
 
     flash('A new code has been sent.', 'info')
-    return redirect(url_for('verify_email'))
+    return redirect(url_for('auth.verify_email'))
 
 @bp.route('/reset_password_request', methods=['GET', 'POST'])
 def reset_password_request():
@@ -205,4 +205,4 @@ def forgot_password():
 def logout():
     logout_user()
     flash("You have been successfully logged out. See you next time!", "info")
-    return redirect(url_for('signin'))
+    return redirect(url_for('auth.signin'))

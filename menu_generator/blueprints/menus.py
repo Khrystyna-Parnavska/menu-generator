@@ -169,7 +169,7 @@ def regenerate_meal(meal_id):
     menu_id = request.form.get('menu_id')
 
     if not menu_id:
-        return redirect(url_for('menu'))
+        return redirect(url_for('menus.menu'))
 
     # 1. Fetch current meal to get its existing time
     query = "SELECT meal_time, meal_id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
@@ -177,7 +177,7 @@ def regenerate_meal(meal_id):
 
     if not current_meal_data:
         flash("Meal not found in drafts.", "error")
-        return redirect(url_for('menu'))
+        return redirect(url_for('menus.menu'))
 
     existing_time = current_meal_data[0]['meal_time']
 
@@ -207,7 +207,7 @@ def regenerate_meal(meal_id):
     else:
         flash("No alternative recipes found.", "warning")
 
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 @bp.route('/regenerate_full_menu/<int:menu_id>', methods=['POST'])
 @login_required
@@ -218,7 +218,7 @@ def regenerate_full_menu(menu_id):
 
     if not current_meals:
         flash("Menu not found.", "error")
-        return redirect(url_for('menu'))
+        return redirect(url_for('menus.menu'))
 
     # 2. Loop through every meal and update it with a new random recipe
     for meal in current_meals:
@@ -236,7 +236,7 @@ def regenerate_full_menu(menu_id):
             menu_meals_model.run_query(update_query, (new_recipe[0]['id'], menu_id, db_meal_id))
 
     flash(f"Entire menu for draft #{menu_id} has been regenerated!", "success")
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 @bp.route('/submit-final-menu', methods=['POST'])
 @login_required
@@ -248,7 +248,7 @@ def submit_final_menu():
     # 2. Check if already submitted
     menu_data = menu_model.run_query("SELECT submitted_at FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
     if not menu_data:
-        return redirect(url_for('menu'))
+        return redirect(url_for('menus.menu'))
 
     submitted_at = menu_data[0]['submitted_at']
 
@@ -277,7 +277,7 @@ def submit_final_menu():
 
     # Fetch fresh data for the redirect/render
     all_meals = meal_model.select_all()
-    return redirect(url_for('menu', all_meals=all_meals))
+    return redirect(url_for('menus.menu', all_meals=all_meals))
 
 @bp.route('/delete-menu/<int:menu_id>', methods=['GET', 'POST'])
 @login_required
@@ -297,7 +297,7 @@ def delete_menu(menu_id):
     shopping_list_model.update_with_where(where_clause_sl, data)
 
     menu_model.update(menu_id, data)
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 @bp.route('/delete-all_drafts', methods=['GET', 'POST'])
 @login_required
@@ -321,7 +321,7 @@ def delete_all_drafts():
     menu_model.update_with_where(m_clause, data)
 
     flash("All draft menus have been deleted.", "success")
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 @bp.route('/update-menu-item', methods=['POST'])
 @login_required
@@ -335,7 +335,7 @@ def update_menu_item():
     menu_meals_model.run_query(query, (recipe_id, menu_id, meal_id))
 
     flash("Menu updated!", "success")
-    return redirect(url_for('menu'))
+    return redirect(url_for('menus.menu'))
 
 @bp.route('/history', methods=['GET', 'POST'])
 @login_required
