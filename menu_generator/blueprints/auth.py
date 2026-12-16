@@ -23,7 +23,7 @@ def signin():
         user_timezone = request.form.get('user_timezone', 'UTC')
 
         where = "WHERE email = %s"
-        params = {'email': email,}
+        params =  (email)
         user_data = users_model.select_all(where, params)
         user_data = user_data[0] if isinstance(user_data, list) and user_data else None
 
@@ -171,7 +171,7 @@ def reset_password_request():
             reset_link = url_for('reset_password', token=token, _external=True)
             send_reset_password_link(email, reset_link)
         else:
-            flash('If that email is registered, you will receive reset instructions.', 'info')
+            flash('This email is not registered', 'error')
     return render_template('forgot_password.html')
 
 @bp.route('/reset_password/<token>', methods=['GET', 'POST'])
