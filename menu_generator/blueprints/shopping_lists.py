@@ -192,8 +192,6 @@ def shopping_list(menu_id=None, shop_list_id=None):
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_query(db_query, (shopping_list_id,))
-    for item in items:
-        print(item['comment'])
 
     shop_list = shopping_list_model.run_query("SELECT name FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shopping_list_id,))
     shop_list = shop_list[0] if shop_list else None
