@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block body %}
 
+{% set item_count = grouped_items.values() | map('length') | sum %}
+{% set list_is_empty = item_count == 0 %}
+
 <datalist id="existing-ingredients">
     {% for ing in all_ingredients %}
         <option value="{{ ing.name }}">
@@ -21,8 +24,15 @@
         </p>
         
     {% else %}
-    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 20px; margin-bottom: 30px; box-sizing: border-box;">
-        <div style="display: flex; flex-direction: column; gap: 15px; width: 100%;">
+    <div style="text-align: center; width: auto; margin-bottom: 10px;">
+        <button type="button" id="toggle-add-btn" class="submit-btn"  onclick="toggleAddPanel()"
+                aria-controls="add-panel" aria-expanded="{{ 'true' if list_is_empty else 'false' }}">
+            {{ 'Done' if list_is_empty else 'Edit list' }}
+        </button>
+    </div>
+
+    <div id="add-panel" {% if not list_is_empty %}hidden{% endif %}
+         style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 20px; margin-bottom: 30px; box-sizing: border-box;">
             
             <div style="width: 100%; position: relative;">
                 <label class="custom-label">Item Name</label>
@@ -88,8 +98,6 @@
     <form id="shopping-form" method="POST">
         <input type="hidden" name="shop_list_id" value="{{ shop_list_id }}">
         <div class="form-group" style="margin-bottom: 30px; max-width: 500px; margin-left: auto; margin-right: auto;">
-            <label class="custom-label">Shopping List Name</label>
-            
             <input type="text" name="shop_list_name" class="custom-input" 
                 placeholder="e.g., Weekly Groceries, BBQ Party..." 
                 value="{{ shop_list_name if shop_list_name else '' }}" required 
@@ -487,8 +495,20 @@ async function deleteRow(btn, itemId) {
 
     row.remove();
     updateTotal();
+
+    if (!document.querySelector('.shopping-row')) toggleAddPanel(true);
 }
 
+function toggleAddPanel(forceOpen) {
+    const panel = document.getElementById('add-panel');
+    const btn = document.getElementById('toggle-add-btn');
+    if (!panel || !btn) return;               // invite viewers don't have them
+
+    const open = forceOpen ?? panel.hidden;   // no argument = toggle
+    panel.hidden = !open;
+    btn.textContent = open ? 'Done' : 'Edit list';
+    btn.setAttribute('aria-expanded', open);
+}
 
 // Close when clicking outside
 document.addEventListener('click', (e) => {
