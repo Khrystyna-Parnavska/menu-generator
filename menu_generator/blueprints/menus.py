@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from menu_generator.database.tables import meal_model, menu_model, menu_meals_model, recipe_model, shopping_list_model, shopping_list_items_model
-from menu_generator.services.menu_utils import clean_menu_draft, fetch_menu_by_date, generate_menu, generate_meal
+from menu_generator.services.menu_utils import clean_menu_draft, fetch_menu_by_date, generate_menu, generate_meal, validate_menu_id
+from menu_generator.services.permissions import get_owned_menu
 
 
 
@@ -167,9 +168,7 @@ def init_plan():
 @login_required
 def regenerate_meal(meal_id):
     menu_id = request.form.get('menu_id')
-
-    if not menu_id:
-        return redirect(url_for('menus.menu'))
+    validate_menu_id(menu_id, current_user.id)
 
     # 1. Fetch current meal to get its existing time
     query = "SELECT meal_time, meal_id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
@@ -212,6 +211,7 @@ def regenerate_meal(meal_id):
 @bp.route('/regenerate_full_menu/<int:menu_id>', methods=['POST'])
 @login_required
 def regenerate_full_menu(menu_id):
+    get_owned_menu(menu_id, current_user.id)
     # 1. Fetch all meal slots currently in this draft
     query = "SELECT meal_id FROM Menu_meals WHERE menu_id = %s AND deleted_at IS NULL"
     current_meals = menu_meals_model.run_query(query, (menu_id,))
@@ -244,7 +244,7 @@ def submit_final_menu():
     # 1. Pull data from the form
     menu_id = request.form.get('menu_id')
     meal_count = int(request.form.get('meal_count', 0))
-
+    validate_menu_id(menu_id, current_user.id)
     # 2. Check if already submitted
     menu_data = menu_model.run_query("SELECT submitted_at FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
     if not menu_data:
@@ -282,19 +282,20 @@ def submit_final_menu():
 @bp.route('/delete-menu/<int:menu_id>', methods=['GET', 'POST'])
 @login_required
 def delete_menu(menu_id):
+    get_owned_menu(menu_id, current_user.id)
     data = {'deleted_at': datetime.utcnow()}
+    user_id = current_user.id
+    where_p = {'menu_id': menu_id}
+    menu_meals_model.update_with_where(data, where_params=where_p)
 
-    where_clause_mm = f"menu_id = {menu_id}"
-    menu_meals_model.update_with_where(where_clause_mm, data)
-
-    where_clause_sli = f"""shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
-                                                                            IN (SELECT id FROM Menus WHERE user_id = {current_user.id} 
+    where_clause_sli = """shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
+                                                                            IN (SELECT id FROM Menus WHERE user_id = %s
                                                                                                         AND submitted_at IS NULL))"""
-    shopping_list_items_model.update_with_where(where_clause_sli, data)
+    shopping_list_items_model.update_with_where(data, where_clause=where_clause_sli, where_values=(user_id,))
 
-    where_clause_sl = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user.id} 
+    where_clause_sl = """menu_id IN (SELECT id FROM Menus WHERE user_id = %s
                                                                 AND submitted_at IS NULL)"""
-    shopping_list_model.update_with_where(where_clause_sl, data)
+    shopping_list_model.update_with_where(data, where_clause=where_clause_sl, where_values=(user_id,))
 
     menu_model.update(menu_id, data)
     return redirect(url_for('menus.menu'))
@@ -302,23 +303,23 @@ def delete_menu(menu_id):
 @bp.route('/delete-all_drafts', methods=['GET', 'POST'])
 @login_required
 def delete_all_drafts():
-    current_user_id = current_user.id
+    user_id = current_user.id
     data = {'deleted_at':datetime.utcnow()}
 
-    mm_clause = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user_id} AND submitted_at IS NULL)"""
-    menu_meals_model.update_with_where(mm_clause, data)
+    mm_clause = """menu_id IN (SELECT id FROM Menus WHERE user_id = %s AND submitted_at IS NULL)"""
+    menu_meals_model.update_with_where(data, where_clause=mm_clause, where_values=(user_id,))
 
-    sli_clase = f"""shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
-                                                                    IN (SELECT id FROM Menus WHERE user_id = {current_user_id} 
+    sli_clause = """shop_list_id IN (SELECT id FROM Shopping_list WHERE menu_id 
+                                                                    IN (SELECT id FROM Menus WHERE user_id = %s
                                                                                                 AND submitted_at IS NULL))"""
-    shopping_list_items_model.update_with_where(sli_clase, data)
+    shopping_list_items_model.update_with_where(data, where_clause=sli_clause, where_values=(user_id,))
 
-    sl_clause = f"""menu_id IN (SELECT id FROM Menus WHERE user_id = {current_user_id}
+    sl_clause = """menu_id IN (SELECT id FROM Menus WHERE user_id = %s
                                                         AND submitted_at IS NULL)"""
-    shopping_list_model.update_with_where(sl_clause, data)
+    shopping_list_model.update_with_where(data, where_clause=sl_clause, where_values=(user_id,))
 
-    m_clause = f"user_id = {current_user_id} AND submitted_at IS NULL"
-    menu_model.update_with_where(m_clause, data)
+    m_clause = "user_id = %s AND submitted_at IS NULL"
+    menu_model.update_with_where(data, where_clause=m_clause, where_values=(user_id,))
 
     flash("All draft menus have been deleted.", "success")
     return redirect(url_for('menus.menu'))
@@ -326,11 +327,12 @@ def delete_all_drafts():
 @bp.route('/update-menu-item', methods=['POST'])
 @login_required
 def update_menu_item():
+    user_id = current_user.id
     # TODO fix meal_id/meal_index bug.
     recipe_id = int(request.form.get('recipe_id'))
-    menu_id = int(request.form.get('menu_id'))
+    menu_id = request.form.get('menu_id')
     meal_id = int(request.form.get('meal_id'))
-
+    validate_menu_id(menu_id, user_id)
     query = "UPDATE Menu_meals SET recipe_id = %s, if_picked_manually = 1 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
     menu_meals_model.run_query(query, (recipe_id, menu_id, meal_id))
 

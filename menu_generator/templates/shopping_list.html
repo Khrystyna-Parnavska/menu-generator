@@ -78,7 +78,7 @@
                     <label class="custom-label">Price</label>
                     <input type="number" step="0.01" id="manual-price" class="custom-input" placeholder="Price" style="width: 100%; box-sizing: border-box;">
                 </div>
-                <button type="button" onclick="addManualItem()" class="submit-btn" style="height: 44px; width: 44px; min-width: 44px; margin: 0; padding: 0; flex: 0 0 auto; font-size: 20px; line-height: 1; border-radius: 50%;">
+                <button type="button" id="add-item-btn" onclick="addManualItem()" class="submit-btn" style="height: 44px; width: 44px; min-width: 44px; margin: 0; padding: 0; flex: 0 0 auto; font-size: 20px; line-height: 1; border-radius: 50%;">
                     +
                 </button>
             </div>
@@ -101,7 +101,7 @@
         </div>
         {% if invite_id %}
         <div style="text-align: center; margin-bottom: 20px;">
-            <button type="submit" formaction="{{ url_for('shopping_lists.save_shared_list', shopping_list_id=shop_list_id, invite_id=invite_id) }}" formnovalidate class="submit-btn" style="margin-top: 10px;">Save to My Lists</button>
+            <button type="submit" formaction="{{ url_for('shopping_lists.save_shared_list', shopping_list_id=shop_list_id) }}" formnovalidate class="submit-btn" style="margin-top: 10px;">Save to My Lists</button>
         </div>
         {% endif %}
         <div id="shopping-list-container">
@@ -168,18 +168,25 @@
 
                         <!-- comment field -->
                         <div class="comment-box" style="display: none; grid-column: 1 / -1;">
-                            <textarea name="item_comments[]" rows="2" maxlength="250"
-                                    style="width: 100%; padding: 8px; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(0,0,0,0.2); color: inherit; font: inherit; resize: vertical; box-sizing: border-box;">{{ item.comment or '' }}</textarea>
-                            <div style="text-align: right; font-size: 0.8em; opacity: 0.7;">
-                                <span class="char-count">{{ (item.comment or '')|length }}</span> / 250
+                            <textarea name="item_comments[]" rows="1" maxlength="250" readonly
+                                    placeholder="No comment yet"
+                                    oninput="onCommentInput(this)"
+                                    style="width: 100%; min-height: 0; padding: 8px; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(0,0,0,0.2); color: inherit; font: inherit; resize: none; overflow: hidden; box-sizing: border-box;">{{ item.comment or '' }}</textarea>
+
+                            <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; font-size: 0.8em;">
+                                <span class="comment-counter" style="opacity: 0.7;" hidden>
+                                    <span class="char-count">{{ (item.comment or '')|length }}</span> / 250
+                                </span>
+                                <button type="button" class="comment-edit-btn" onclick="toggleEdit(this)"
+                                        style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 4px 12px; color: inherit; font: inherit; cursor: pointer;">Edit</button>
                             </div>
                         </div>
-                                                
+                                                                        
                         <!-- hidden inputs -->
                         <input type="hidden" name="item_names[]" value="{{ item.name }}">
                         <input type="hidden" name="item_category_ids[]" value="{{ item.category_id }}">
                         <input type="hidden" name="item_checked[]" value="{{ 1 if item.if_checked else 0 }}">
-                        <input type="hidden" name="item_ids[]" value="{{ item.ingredient_id }}">
+                        <input type="hidden" name="item_ids[]" value="{{ item.id }}">
                     </div>
 
                     {% endfor %}
@@ -227,6 +234,7 @@
 // Logic fix: Ensure variable name matches Python's 'ing_map'
 const ingMap = {{ ing_map | tojson | safe }};
 const shopListId = {{ shop_list_id | tojson | safe }};
+const addItemUrl = {{ url_for('shopping_lists.add_list_item', list_id=shop_list_id) | tojson }};
 
 function validateAndMatchCategory(input) {
     const val = input.value.toLowerCase().trim();
@@ -262,39 +270,59 @@ function validateAndMatchCategory(input) {
     }
 }
 
-function addManualItem() {
-    const name = document.getElementById('manual-name').value;
+async function addManualItem() {
+    const name = document.getElementById('manual-name').value.trim();
     const catId = document.getElementById('categoryId').value;
     const selectedOption = document.querySelector('.option.selected');
     const catName = selectedOption ? selectedOption.textContent : '';
-    const comment = document.getElementById('comment').value || '';
-    const measure = document.getElementById('manual-measure').value || 0;
+    const comment = (document.getElementById('comment').value || '').trim();
+    const measure = document.getElementById('manual-measure').value || 1;
     const unit = document.getElementById('manual-unit').value || '';
-    const price = document.getElementById('manual-price').value || '';
+    const price = document.getElementById('manual-price').value || 0;
 
     if (!name || !catId) {
         alert("Please enter a name and select a category.");
         return;
     }
 
-    let section = document.querySelector(`.category-section[data-category-id="${catId}"]`);
+    const addBtn = document.getElementById('add-item-btn');
+    addBtn.disabled = true;                       // prevents double-click duplicates
+    try {
+        const res = await fetch(addItemUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, category_id: catId, comment, units: unit, measure, price })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || res.status);
+
+        renderItemRow({ ...data, units: unit }, catName);
+        ingMap[name.toLowerCase()] = catId;       // so the "new item" warning stops for this name
+        clearAddForm();
+    } catch (err) {
+        alert(`Could not add the item: ${err.message}`);
+    } finally {
+        addBtn.disabled = false;
+    }
+}
+
+function renderItemRow(item, catName) {
+    let section = document.querySelector(`.category-section[data-category-id="${item.category_id}"]`);
     if (!section) {
         const container = document.getElementById('shopping-list-container');
         section = document.createElement('div');
         section.className = 'category-section';
-        section.dataset.categoryId = catId;
+        section.dataset.categoryId = item.category_id;
         section.id = `section-${catName.toLowerCase().replace(/\s+/g, '-')}`;
         section.innerHTML = `
-            <h4 style="color: var(--accent-purple); border-bottom: 1px solid rgba(255,255,255,0.1); margin-top:20px;">${catName}</h4>
-            <div class="items-container"></div>
-        `;
+            <h4 style="color: var(--accent-purple); border-bottom: 1px solid rgba(255,255,255,0.1); margin-top:20px;">${escapeHtml(catName)}</h4>
+            <div class="items-container"></div>`;
         container.appendChild(section);
     }
 
-    const itemsContainer = section.querySelector('.items-container');
-
-    const row = document.createElement("div");
-    row.className = "shopping-row";
+    const comment = item.comment || '';
+    const row = document.createElement('div');
+    row.className = 'shopping-row';
     row.style = "display: grid; grid-template-columns: 24px minmax(0, 1fr) 56px 48px 64px 28px; align-items: center; gap: 6px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.08);";
 
     row.innerHTML = `
@@ -303,9 +331,8 @@ function addManualItem() {
         <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
             <span class="item-name-text" onclick="this.style.whiteSpace = this.style.whiteSpace === 'normal' ? 'nowrap' : 'normal'"
                 style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: white; cursor: pointer;">
-                ${escapeHtml(name)}
+                ${escapeHtml(item.name)}
             </span>
-
             <button type="button" class="comment-btn ${comment ? 'has-comment' : ''}"
                 onclick="toggleComment(this)" title="Comment" aria-label="Comment">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -315,52 +342,49 @@ function addManualItem() {
             </button>
         </div>
 
-        <input type="number" step="0.01" name="item_measures[]" value="${measure || '1'}" oninput="updateTotal()"
+        <input type="number" step="0.01" name="item_measures[]" value="${item.measure}" oninput="updateTotal()"
                style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
                       border-radius: 4px; color: var(--text-pink); text-align: center;
                       font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
                       padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield; margin: 0;">
 
-        <input type="text" name="item_units[]" value="${escapeHtml(unit || 'Pcs')}" list="existing-units" placeholder="unit"
+        <input type="text" name="item_units[]" value="${escapeHtml(item.units || 'Pcs')}" list="existing-units" placeholder="unit"
                style="background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.15);
                       color: white; text-align: center; font-size: 13px;
                       width: 100%; min-width: 0; padding: 8px 2px;">
 
-        <input type="number" step="0.01" name="item_prices[]" value="${price}" placeholder="€" oninput="updateTotal()"
+        <input type="number" step="0.01" name="item_prices[]" value="${Number(item.price).toFixed(2)}" placeholder="€" oninput="updateTotal()"
                style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
                       border-radius: 4px; color: var(--text-pink); text-align: center;
                       font-size: 16px; font-weight: bold; width: 100%; min-width: 0;
                       padding: 8px 2px; -webkit-appearance: none; -moz-appearance: textfield;">
 
-        <button type="button" onclick="deleteRow(this, null)"
-        style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; width: 100%; padding: 0;">&times;</button>
+        <button type="button" onclick="deleteRow(this, ${item.id})"
+                style="background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; width: 100%; padding: 0;">&times;</button>
 
         <div class="comment-box" style="display: none; grid-column: 1 / -1;">
             <textarea name="item_comments[]" rows="2" maxlength="250"
-                    style="width: 100%; padding: 8px; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(0,0,0,0.2); color: inherit; font: inherit; resize: vertical; box-sizing: border-box;">${escapeHtml(comment)}</textarea>
+                      style="width: 100%; padding: 8px; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(0,0,0,0.2); color: inherit; font: inherit; resize: vertical; box-sizing: border-box;">${escapeHtml(comment)}</textarea>
             <div style="text-align: right; font-size: 0.8em; opacity: 0.7;">
                 <span class="char-count">${comment.length}</span> / 250
             </div>
         </div>
+
+        <input type="hidden" name="item_ids[]" value="${item.id}">
+        <input type="hidden" name="item_names[]" value="${escapeHtml(item.name)}">
+        <input type="hidden" name="item_category_ids[]" value="${item.category_id}">
+        <input type="hidden" name="item_checked[]" value="0">
     `;
 
-    itemsContainer.prepend(row);
+    section.querySelector('.items-container').prepend(row);
     document.getElementById('empty-message')?.remove();
-
-    row.insertAdjacentHTML('beforeend', `
-        <input type="hidden" name="item_ids[]" value="">
-        <input type="hidden" name="item_names[]" value="${escapeHtml(name)}">
-        <input type="hidden" name="item_category_ids[]" value="${catId}">
-        <input type="hidden" name="item_checked[]" value="0">
-    `);
-
     updateTotal();
+}
 
-    document.getElementById('manual-name').value = '';
-    document.getElementById('manual-measure').value = '';
-    document.getElementById('manual-unit').value = '';
-    document.getElementById('manual-price').value = '';
-
+function clearAddForm() {
+    ['manual-name', 'manual-measure', 'manual-unit', 'manual-price'].forEach(id => {
+        document.getElementById(id).value = '';
+    });
     document.getElementById('categoryId').value = '';
     document.querySelector('.select-trigger').textContent = '-- Pick Category --';
     document.querySelectorAll('.option.selected').forEach(o => o.classList.remove('selected'));
@@ -369,6 +393,7 @@ function addManualItem() {
     commentField.value = '';
     commentField.dispatchEvent(new Event('input', { bubbles: true }));
 }
+
 function updateTotal() {
     const priceInputs = document.querySelectorAll('input[name="item_prices[]"]');
     let total = 0;

@@ -1,3 +1,7 @@
+from menu_generator.services.utils import fetch_user_language
+from menu_generator.database.models import BaseModel
+
+
 def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
     """
     rows: List of dicts from SQL (ingredient_id, measure, units, category_id)
@@ -99,20 +103,45 @@ def group_by_category(items):
     return grouped
 
 
-def check_user_is_creator(shopping_list_model, list_id, current_user):
-    '''check if user is creator of the list'''
-    is_creator = shopping_list_model.run_query("SELECT * FROM Shopping_list WHERE id = %s AND user_id = %s", (list_id, current_user.id))
-    print(f"check_user_is_creator: {is_creator}")
-    return is_creator
+def get_or_create_ingredient(name: str, 
+                             category_id: int, 
+                             user_id: int, 
+                             user_lang: str,
+                             ALLOWED_LANGS:list,
+                             users_model:BaseModel,
+                             languages_model:BaseModel,
+                             ingredients_model:BaseModel,
+                             ingredients_categories_map:BaseModel
+                             ) -> dict:
+    """Return {'id': ..., 'name': ...} for this ingredient, creating it if it is new."""
 
+    user_lang = fetch_user_language(user_id, users_model, languages_model)
+    if user_lang not in ALLOWED_LANGS:
+        raise ValueError(f"Invalid language: {user_lang}")
 
-def check_list_is_shared_with_user(shopping_list_model, list_id, current_user):
-    '''check if list is shared already with the user'''
-    is_shared = shopping_list_model.run_query("""
-        SELECT sls.*
-        FROM Shopping_list_shares sls
-        JOIN Shopping_list_invites sli ON sls.invite_id = sli.id
-        WHERE sli.shopping_list_id = %s AND sls.user_id = %s
-    """, (list_id, current_user.id))
-    print(f"check_list_is_shared_with_user: {is_shared}")
-    return is_shared
+    name = name.strip().lower()
+    rows = ingredients_model.run_query(
+        f"SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s) OR LOWER(`{user_lang}`) = LOWER(%s)",
+        (name, name))
+
+    if rows:
+        rows = rows[0]
+        ingredient_id = rows['id'] if rows and isinstance(rows, dict) else None
+        cat_rows = ingredients_categories_map.select_columns(
+            ['id', 'category_id'], {'ingredient_id': ingredient_id})
+        cat_map = cat_rows[0] if cat_rows else None
+        if not cat_map:
+            ingredients_categories_map.insert(
+                {'ingredient_id': ingredient_id, 'category_id': category_id, 'user_id': user_id})
+        elif not cat_map['category_id']:
+            ingredients_categories_map.update_with_where({'category_id': category_id}, where_params={'id': cat_map['id']})
+    else:
+        title = name.title()
+        ingredient_id = ingredients_model.insert(
+            {'created_by_user_id': user_id, user_lang: title, 'name': title})
+        ingredients_categories_map.insert(
+            {'ingredient_id': ingredient_id, 'category_id': category_id, 'user_id': user_id})
+
+    shown = ingredients_model.run_query(
+        f"SELECT COALESCE(`{user_lang}`, name) AS name FROM Ingredients WHERE id = %s", (ingredient_id,))
+    return {'id': ingredient_id, 'name': shown[0]['name'] if shown else name.title()}

@@ -48,11 +48,43 @@ document.querySelectorAll('textarea[data-counter]').forEach(function (field) {
 const ITEM_ROW = '.shopping-row';   // change to the real class of your row
 
 function toggleComment(btn) {
-    const row = btn.closest(ITEM_ROW);
-    const box = row.querySelector('.comment-box');
+    const box = btn.closest(ITEM_ROW).querySelector('.comment-box');
     const opening = box.style.display === 'none';
     box.style.display = opening ? 'block' : 'none';
-    if (opening) box.querySelector('textarea').focus();
+
+    if (opening) fitHeight(box.querySelector('textarea'));
+    else setEditing(box, false);   // always reopens as read-only
+}
+
+function toggleEdit(btn) {
+    const box = btn.closest('.comment-box');
+    const field = box.querySelector('textarea');
+    setEditing(box, field.readOnly);
+}
+
+function setEditing(box, editing) {
+    const field = box.querySelector('textarea');
+    field.readOnly = !editing;
+    box.querySelector('.comment-counter').hidden = !editing;
+    box.querySelector('.comment-edit-btn').textContent = editing ? 'Save' : 'Edit';
+
+    if (editing) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);   // cursor at the end
+    } else {
+        field.blur();   // closes the phone keyboard
+    }
+}
+
+function fitHeight(field) {
+    field.style.height = 'auto';
+    field.style.height = (field.scrollHeight + 2) + 'px';   // +2 for the border
+}
+
+function onCommentInput(field) {
+    fitHeight(field);
+    field.closest('.comment-box').querySelector('.char-count').textContent = field.value.length;
+    refreshCommentIcon(field);
 }
 
 function refreshCommentIcon(field) {

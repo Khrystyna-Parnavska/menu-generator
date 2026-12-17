@@ -1,8 +1,9 @@
 import random
-from flask import request
+from flask import redirect, url_for, request
 from flask_login import current_user
 from datetime import datetime, timedelta
 from menu_generator.services.time_utils import local_time_to_utc_range_now
+from menu_generator.services.permissions import get_owned_menu
 from menu_generator.database.models import BaseModel
 
 
@@ -149,3 +150,11 @@ def fetch_menu_by_date(user_id, menu_date, menu_model):
     """
     menu = menu_model.run_query(query, (user_id, menu_date))
     return menu[0] if menu else None
+
+
+def validate_menu_id(menu_id, user_id):
+    if menu_id:
+            menu_id = int(menu_id)
+            get_owned_menu(menu_id, user_id)
+    if not menu_id:
+            return redirect(url_for('menus.menu'))

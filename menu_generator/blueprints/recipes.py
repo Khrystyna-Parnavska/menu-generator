@@ -161,8 +161,8 @@ def fetch_recipe_form_and_update_db(operation_type:str,
     ing_prep_notes = request.form.getlist('ing_prep_notes[]')
 
     # Clear existing ingredients for this recipe
-    ri_clause = F"recipe_id={new_recipe_id}"
-    recipe_ingredients_model.update_with_where(ri_clause, {'deleted_at':datetime.utcnow()})
+    ri_param = {'recipe_id':new_recipe_id}
+    recipe_ingredients_model.update_with_where({'deleted_at':datetime.utcnow()}, where_params=ri_param)
     user_lang = fetch_user_language(current_user.id, users_model, languages_model)
     for i in range(len(ing_names)):
         name = ing_names[i].strip().title()
@@ -445,18 +445,20 @@ def save_changes(recipe_id):
 @login_required
 def delete_recipe(recipe_id):
     try:
+        user_id = current_user.id
         from_favorites = request.form.get('from_favorites') == '1'
         print(F'DEBUG form: {request.form.get("from_favorites")}, from_favorites: {from_favorites}')
         # First, remove from favorites if it exists there to avoid orphaned records
         if_favorite = favorites_recipes_model.run_query("SELECT id FROM User_favorite_recipes WHERE recipe_id = %s AND user_id = %s", (recipe_id, current_user.id))
         data = {'deleted_at':datetime.utcnow()}
         if if_favorite:
-            fr_clause = f"recipe_id = {recipe_id} AND user_id = {current_user.id}"
-            favorites_recipes_model.update_with_where(fr_clause, data)
-        ri_clause = f"recipe_id = {recipe_id}"
-        recipe_ingredients_model.update_with_where(ri_clause, data)
-        r_clause = f"id = {recipe_id} AND created_by_user_id = {current_user.id}"
-        recipe_model.update_with_where(r_clause, data)
+            fr_params = {'recipe_id': recipe_id,
+                         'user_id':user_id}
+            favorites_recipes_model.update_with_where(data, where_params=fr_params)
+        ri_param = {'recipe_id' : recipe_id}
+        recipe_ingredients_model.update_with_where(data, where_params=ri_param)
+        ri_param['created_by_user_id'] = user_id
+        recipe_model.update_with_where(data, where_params=ri_param)
         flash('Recipe deleted successfully!', 'success')
         if from_favorites:
             return redirect(url_for('recipes.favorites'))

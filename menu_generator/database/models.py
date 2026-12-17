@@ -60,7 +60,7 @@ class BaseModel:
             self._columns = results
             return results
         
-    def run_query(self, query, params:tuple = ())->list[dict] | list[None]:
+    def run_query(self, query, params:tuple = ())->list[dict] | list[None] | int:
         """
         Run a given SQL query with optional parameters.
         Args:
@@ -78,17 +78,13 @@ class BaseModel:
                     # COMMIT the changes so they are visible to other queries
                     db.commit()
                     # RETURN the last inserted ID for Foreign Key use
-                    results = [cursor.lastrowid,] # int
+                    results = cursor.lastrowid # int
                 return results
             except Exception as e:
                 print(f"Query Error ({self.table_name}): {e}     with params: {params}")
                 print(f"Query: {query}")
                 return [None,]
             finally:
-                # print(f"query executed: {query}")
-                # print(f"with params: {params}")
-                # print('Closing connection')
-                # print('-'*20)
                 cursor.close()
                 db.close()
         else:
@@ -135,14 +131,21 @@ class BaseModel:
         query = f"UPDATE {self.table_name} SET {set_clause} WHERE id = %s"
         return self.run_query(query, values)
 
-    def update_with_where(self, where_params: dict, data: dict):
+    def update_with_where(self, data: dict, where_params: dict|None = None, where_clause:str|None = None, where_values:tuple|None = None):
         """Update a record by its ID.
             where_clause must not contain where
         """
-        where_clause, where_values = self.get_where_clause_from_dict(where_params)
         set_clause = ', '.join([f"{key} = %s" for key in data.keys()])
-        query = f"UPDATE {self.table_name} SET {set_clause} WHERE {where_clause}"
-        data_tuple = tuple(where_values.extend(data.values()))
+        if where_params:
+            where_clause, where_values = self.get_where_clause_from_dict(where_params)
+            query = f"UPDATE {self.table_name} SET {set_clause} {where_clause}"
+            where_values = tuple(where_values)
+        elif not where_clause and not where_values:
+            query = f"UPDATE {self.table_name} SET {set_clause}"
+        else:
+            query = f"UPDATE {self.table_name} SET {set_clause} WHERE {where_clause}"
+        data_values = tuple(data.values())
+        data_tuple = data_values + where_values if where_values else data_values
         return self.run_query(query, data_tuple)
 
     def update_many(self, params: list[tuple]):

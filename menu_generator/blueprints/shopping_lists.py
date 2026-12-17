@@ -23,13 +23,22 @@ from menu_generator.database.tables import units_model, \
 from menu_generator.services.utils import fetch_user_language, fetch_existing_translates, group_ingredient_categories
 from menu_generator.services.time_utils import local_time_to_utc_range_now, utc_to_local_time
 from menu_generator.services.emails import send_email
-from menu_generator.services.shopping import consolidate_by_ingredient, group_by_category, check_list_is_shared_with_user, check_user_is_creator
+from menu_generator.services.shopping import consolidate_by_ingredient, group_by_category, get_or_create_ingredient
+from menu_generator.services.permissions import check_list_is_shared_with_user, check_user_is_creator, get_accessible_list, get_owned_menu
 
 
 TRANSLATIONS = fetch_existing_translates(languages_model)
 TRANSLATIONS.append('name') # for english as original
 ALLOWED_LANGS = TRANSLATIONS
 bp = Blueprint('shopping_lists', __name__)
+
+
+def _to_number(value, default):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return number if number >= 0 else default  
 
 
 @bp.route('/shopping-list', methods=['GET', 'POST'])
@@ -41,6 +50,8 @@ def shopping_list(menu_id=None, shop_list_id=None):
     user_id = current_user.id
     user_tz = request.form.get('user_timezone', users_model.select_by_id(user_id)['timezone'] or 'UTC')
     user_lang = fetch_user_language(user_id, users_model, languages_model)
+    if user_lang not in ALLOWED_LANGS:
+                    raise ValueError(f"Invalid language: {user_lang}")
     utc_start, utc_end, user_now = local_time_to_utc_range_now(user_tz, return_now=True)
     invite_str = request.args.get('invite_id') or ''
     invite_id = int(invite_str) if invite_str else None
@@ -49,6 +60,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
     # fetch the shopping list
     if not shop_list_id:
         if menu_id:
+            get_owned_menu(menu_id, user_id)
             # 1. Check if list already exists for this menu today
             check = shopping_list_model.run_query(
                 "SELECT id FROM Shopping_list WHERE menu_id = %s AND created_at BETWEEN %s AND %s AND user_id = %s AND deleted_at IS NULL LIMIT 1",
@@ -56,8 +68,9 @@ def shopping_list(menu_id=None, shop_list_id=None):
             )
 
             if check:
-                # LIST EXISTS: Just grab the ID and stop. Do NOT snapshot again.
+                # LIST EXISTS:
                 shopping_list_id = check[0]['id']
+                print(f"shop_lis_id value: {shopping_list} line 72")
             else:
                 # NEW LIST: Create the header AND snapshot the ingredients ONCE.
                 menu = menu_model.run_query("SELECT menu_date FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
@@ -70,6 +83,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
                     "INSERT INTO Shopping_list (name, user_id, menu_id, is_menu) VALUES (%s, %s, %s, %s)",
                     (shopping_list_name, user_id, menu_id, 1)
                 )
+                print(f"shop_lis_id value: {shopping_list} line 82")
                 select_items_query = """
                     SELECT
                         %s as shop_list_id,
@@ -103,76 +117,41 @@ def shopping_list(menu_id=None, shop_list_id=None):
             )
 
     else:
-        shopping_list_id = shop_list_id
+        get_accessible_list(shopping_list_model, shop_list_id, user_id)
+        shopping_list_id = shop_list_id 
+        print(f"shop_lis_id value: {shopping_list} line 121")
 
     # Handle Saving (POST)
     if request.method == 'POST':
-        names = request.form.getlist('item_names[]')
+        shop_list_name = request.form.get('shop_list_name', '').strip()
+        if shop_list_name:
+            shopping_list_model.run_query(
+                "UPDATE Shopping_list SET name = %s WHERE id = %s", (shop_list_name, shopping_list_id))
+
+        item_ids = request.form.getlist('item_ids[]')
         measures = request.form.getlist('item_measures[]')
-        units = request.form.getlist('item_units[]')
         prices = request.form.getlist('item_prices[]')
         checked_values = request.form.getlist('item_checked[]')
         comments = request.form.getlist('item_comments[]')
-        
-    
 
-        cat_ids = request.form.getlist('item_category_ids[]')
-        shop_list_name = request.form.get('shop_list_name', '').strip()
-
-        if shop_list_name:
-            shopping_list_model.run_query("UPDATE Shopping_list SET name = %s WHERE id = %s", (shop_list_name, shopping_list_id))
-
-        for i in range(len(names)):
-            data = {}
-            data['name'] = names[i].strip().lower()
-
-            if not data['name']: continue
-
-            data['category_id'] = cat_ids[i]
-            data['user_id'] = user_id
-
-            # Check if ingredient exists in DB
-
-            if user_lang not in ALLOWED_LANGS:
-                raise ValueError(f"Invalid language: {user_lang}")
-
-            query = f"SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s) OR LOWER(`{user_lang}`) = LOWER(%s)"
-            params = (data['name'], data['name'])
-            ingr_by_name = ingredients_model.run_query(query, params)
-            name = data.pop('name').title()
-            if ingr_by_name:
-                data['ingredient_id'] = ingr_by_name[0]['id']
-                # check if there's a category mapping for existing ingredient
-                cat_map_db = ingredients_categories_map.select_columns(['id','category_id'], {'ingredient_id':data['ingredient_id']})[0]
-                cat_id_db = cat_map_db['category_id'] if cat_map_db else None
-                # add mapping if there's none
-                if not cat_id_db:
-                    ingredients_categories_map.update_with_where({'id':cat_map_db['id']}, {'category_id':cat_ids[i]})
-            else:
-                ingredient_id = ingredients_model.insert({
-                    'created_by_user_id': data['user_id'],
-                    user_lang: name,
-                    'name': name})
-                data['ingredient_id'] = ingredient_id
-                
-                ingredients_categories_map.insert(data)
-
-            data['comment'] = comments[i].strip()[:250] if comments[i] else None
-            data['units'] = units[i].strip().lower() if units[i] else None
-            data['price'] = float(prices[i]) if prices[i] != '' else 0.0
-            data['if_checked'] = int(checked_values[i]) if checked_values[i] != '' else 0
-            data['shop_list_id'] = shop_list_id
-            data['measure'] = measures[i]
-
-            #check if item wasn't chenged in previouse version of shoppinh list
-            where_clause, params = shopping_list_items_model.get_where_clause_from_dict(data)
-            where_clause += ' AND deleted_at IS NULL'
-            is_same = shopping_list_items_model.select_all(where=where_clause, params=tuple(params))
-            if not is_same:
-                shopping_list_items_model.insert(data)
-            
-
+        for i, raw_id in enumerate(item_ids):
+            if not raw_id.isdigit():
+                continue
+            owned = shopping_list_items_model.run_query(
+                "SELECT id FROM Shopping_list_ingredients "
+                "WHERE id = %s AND shop_list_id = %s AND deleted_at IS NULL",
+                (int(raw_id), shop_list_id))
+            if not owned:
+                continue
+            shopping_list_items_model.update(int(raw_id), {
+                'measure': _to_number(measures[i], 1),
+                'price': _to_number(prices[i], 0.0),
+                'if_checked': 1 if checked_values[i] == '1' else 0,
+                'comment': comments[i].strip()[:250] or None,
+            })
+        print(shopping_list_id)
         return redirect(url_for('shopping_lists.shopping_list', shop_list_id=shopping_list_id, shop_list_name=shop_list_name))
+
 
     # --- GET Logic ---
     # 1. Fetch Items for the List
@@ -192,9 +171,12 @@ def shopping_list(menu_id=None, shop_list_id=None):
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_query(db_query, (shopping_list_id,))
+    if items and isinstance(items, list):
+        for item in items:
+            print(item)
 
     shop_list = shopping_list_model.run_query("SELECT name FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shopping_list_id,))
-    shop_list = shop_list[0] if shop_list else None
+    shop_list = shop_list[0] or None
     shop_list_name = shop_list['name'] if shop_list else "My Shopping List"
     # 2. Fetch Data for Selects and Datalists
     # grouping categories for display
@@ -227,7 +209,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
     return render_template('shopping_list.html',
                            grouped_items=group_by_category(items),
                            menu_id=menu_id,
-                           all_ingredients=all_ingredients, # TODO remove and use only inc_category_map for auto-select?
+                           all_ingredients=all_ingredients,
                            grouped_categories=grouped_categories,
                            all_units=all_units,
                            ing_map=ing_category_map,
@@ -235,6 +217,61 @@ def shopping_list(menu_id=None, shop_list_id=None):
                            shop_list_name=shop_list_name,
                            invite_id=invite_id,)
 
+@bp.route('/shopping-lists/<int:list_id>/items', methods=['POST'])
+@login_required
+def add_list_item(list_id):
+    user_id = current_user.id
+    get_accessible_list(shopping_list_model, list_id, user_id)            # owner or saved member
+    payload = request.get_json(silent=True) or {}
+    print(payload)
+    name = (payload.get('name') or '').strip()
+    units = payload.get('units') or'pcs'
+    try:
+        category_id = int(payload.get('category_id'))
+    except (TypeError, ValueError):
+        category_id = None
+
+    if not name or not category_id:
+        return jsonify({'error': 'Name and category are required.'}), 400
+    if not ingredient_categories_model.run_query(
+            "SELECT id FROM Ingredient_categories WHERE id = %s", (category_id,)):
+        return jsonify({'error': 'Unknown category.'}), 400
+
+    user_lang = fetch_user_language(user_id, users_model, languages_model)
+    ingredient = get_or_create_ingredient(name, 
+                                          category_id, 
+                                          user_id, 
+                                          user_lang, 
+                                          ALLOWED_LANGS,
+                                          users_model,
+                                          languages_model,
+                                          ingredients_model,
+                                          ingredients_categories_map)
+
+    item = {
+        'shop_list_id': list_id,
+        'ingredient_id': ingredient['id'],
+        'category_id': category_id,
+        'measure': _to_number(payload.get('measure'), 1),
+        'units' : units,
+        'price': _to_number(payload.get('price'), 0.0),
+        'if_checked': 0,
+        'comment': (payload.get('comment') or '').strip()[:250] or None,
+        'user_id': user_id,
+    }
+    item_id = shopping_list_items_model.insert(item)
+    if not item_id:
+        return jsonify({'error': 'Could not save the item.'}), 500
+
+    return jsonify({
+        'id': item_id,
+        'ingredient_id': ingredient['id'],
+        'name': ingredient['name'],
+        'category_id': category_id,
+        'measure': item['measure'],
+        'price': item['price'],
+        'comment': item['comment'],
+    }), 201
 
 @bp.route("/shopping-items/<int:item_id>/delete", methods=["POST"])
 def delete_shopping_item(item_id):
@@ -249,9 +286,12 @@ def delete_shopping_item(item_id):
 @login_required
 def merge_menus_to_shopping_list():
     # Use getlist to pick up multiple checked boxes
+    user_id = current_user.id
     selected_ids = request.form.getlist('menu_ids')
     selected_ids = [int(id) for id in selected_ids]
-    user_tz = request.form.get('user_timezone', users_model.select_by_id(current_user.id)['timezone'] or 'UTC')
+    for menu_id in selected_ids:
+        get_owned_menu(menu_id, user_id)
+    user_tz = request.form.get('user_timezone', users_model.select_by_id(user_id)['timezone'] or 'UTC')
     user_now = local_time_to_utc_range_now(user_tz, return_now=True)[2]
 
     date_range = []
@@ -303,14 +343,10 @@ def merge_menus_to_shopping_list():
 @bp.route('/shopping-list-delete/<int:shop_list_id>')
 @login_required
 def delete_shopping_list(shop_list_id):
-    is_creator = shopping_list_model.run_query("SELECT * FROM Shopping_list WHERE id = %s AND user_id = %s AND deleted_at IS NULL", 
-                                               (shop_list_id, current_user.id))
-    if not is_creator:
-        flash("You are not the owner of this shopping list.", "error")
-        return redirect(url_for('shopping_lists.manage_shopping_lists'))
+    get_accessible_list(shopping_list_model, shop_list_id, current_user.id, owner_only=True)
 
-    where_clause = f"shop_list_id = {shop_list_id}"
-    shopping_list_items_model.update_with_where(where_clause, {'deleted_at': datetime.utcnow()})
+    where_params = {'shop_list_id': shop_list_id}
+    shopping_list_items_model.update_with_where({'deleted_at': datetime.utcnow()}, where_params=where_params)
     shopping_list_model.update(shop_list_id, {'deleted_at': datetime.utcnow()})
     return redirect(url_for('shopping_lists.manage_shopping_lists'))
 
@@ -365,35 +401,35 @@ def manage_shopping_lists():
                            menus=menus)
 
 
-@bp.route('/shopping-list/<int:invite_id>/delete_shared_list', methods=['POST'])
+@bp.route('/shopping-list/<int:shop_list_id>/delete_shared_list', methods=['POST'])
 @login_required
-def delete_shared_list(invite_id:int):
+def delete_shared_list(shop_list_id:int):
+    user_id = current_user.id
+    get_accessible_list(shopping_list_model, shop_list_id, user_id)
     shopping_list_model.run_query(
     """
-    UPDATE Shopping_list_shares
+    UPDATE Shopping_list_shares 
     SET unshared_at = %s
-    WHERE invite_id = %s
+    WHERE shopping_list_id = %s
       AND user_id = %s
       AND unshared_at IS NULL
     """,
-    (datetime.utcnow(), invite_id, current_user.id),)    
+    (datetime.utcnow(), shop_list_id, user_id),)    
     return redirect(url_for('shopping_lists.manage_shopping_lists'))
 
 
 @bp.route('/shopping-list/<int:list_id>/share-link', methods=['POST'])
 @login_required
 def create_share_link(list_id):
-    is_creator = check_user_is_creator(shopping_list_model, list_id, current_user)
-    is_shared = check_list_is_shared_with_user(shopping_list_model, list_id, current_user)
-    if not is_creator and not is_shared:
-        flash("You can't share this shopping list.", "error")
-        return redirect(url_for('shopping_list', shop_list_id=list_id))
+    user_id = current_user.id
+    get_accessible_list(shopping_list_model, list_id, user_id)
+
     token = secrets.token_urlsafe(24)
     expires_at = datetime.utcnow() + timedelta(hours=24)
 
     recipe_model.run_query(
         "INSERT INTO Shopping_list_invites (shopping_list_id, token, created_by, expires_at) VALUES (%s, %s, %s, %s)",
-        (list_id, token, current_user.id, expires_at))
+        (list_id, token, user_id, expires_at))
     share_url = url_for('join_shopping_list', token=token, _external=True)
     return jsonify({"share_url": share_url})
 
@@ -402,12 +438,8 @@ def create_share_link(list_id):
 @login_required
 def send_to_user(list_id):
     # check if user is creator of the list
-    is_creator = check_user_is_creator(shopping_list_model, list_id, current_user)
-    is_shared = check_list_is_shared_with_user(shopping_list_model, list_id, current_user)
+    get_accessible_list(shopping_list_model, list_id, current_user.id)
 
-    if not is_creator and not is_shared:
-        flash("You can't share this shopping list.", "error")
-        return redirect(url_for('shopping_list', shop_list_id=list_id))
     user_name_to_send = request.form.get('user_name')
 
     user_to_send = users_model.run_query("SELECT id, email FROM Users WHERE user_name = %s", (user_name_to_send,))
@@ -449,34 +481,31 @@ def join_shopping_list(token):
     if invite['created_by'] == current_user.id:
         flash("Can't join your own list", "error")
         return render_template('manage_shopping_lists.html')
+    
+    is_member = check_list_is_shared_with_user(shopping_list_model, invite['shopping_list_id'], current_user.id)
+    if is_member:
+        flash("Already a member", "error")
+        return render_template('manage_shopping_lists.html')
+        
     return redirect(url_for('shopping_lists.shopping_list', shop_list_id=invite['shopping_list_id'], invite_id=invite['id']))
 
-@bp.route("/shopping-lists/<int:shopping_list_id>/invites/<int:invite_id>/save", methods=["POST"])
+@bp.route("/shopping-lists/<int:shopping_list_id>/invites/save", methods=["POST"])
 @login_required
-def save_shared_list(shopping_list_id, invite_id):
+def save_shared_list(shopping_list_id):
     user_id = current_user.id
     # Check if the user already has access
-    existing_share = shopping_list_model.run_query(
-        """SELECT si.*,
-                    ss.invite_id, 
-                    ss.user_id as shared_with_id 
-            FROM Shopping_list_invites si
-            JOIN Shopping_list_shares ss ON si.id = ss.invite_id
-            WHERE si.shopping_list_id = %s AND ss.user_id = %s AND ss.unshared_at IS NULL""",
-        (shopping_list_id, user_id)
-    )
-    is_creator = shopping_list_model.run_query(
-        "SELECT * FROM Shopping_list_invites WHERE id = %s AND user_id = %s",
-        (invite_id, user_id)
-    )
-    if existing_share or is_creator:
-        flash('You already have access to this shopping list.', 'info')
-        return redirect(url_for('shopping_lists.shopping_list', shop_list_id=shopping_list_id))
-    
-    elif not existing_share and not is_creator:
-        shopping_list_model.run_query(
-                "INSERT INTO Shopping_list_shares (user_id, invite_id) VALUES (%s, %s)",
-                (user_id, invite_id)
+    get_accessible_list(shopping_list_model, shopping_list_id, user_id)
+    invite_id_row = shopping_list_model.run_query("""SELECT id FROM Shopping_list_invites
+                                                 WHERE shopping_list_id = %s AND expires_at < %s
+                                                 LIMIT 1""", (shopping_list_id, datetime.utcnow()))
+    if not invite_id_row:
+        flash('Error saving share. Share link might be expired', 'error')
+        render_template('manage_shopping_lists.html')
+
+    invite_id = invite_id_row[0]['id']
+    shopping_list_model.run_query(
+                "INSERT INTO Shopping_list_shares (user_id, invite_id, shop_list_id) VALUES (%s, %s %s)",
+                (user_id, invite_id, shopping_list_id)
     )
     flash('Shopping list saved to your account.', 'success')
     return redirect(url_for('shopping_lists.shopping_list', shop_list_id=shopping_list_id))
