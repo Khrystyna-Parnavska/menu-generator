@@ -126,7 +126,7 @@ def verify_email():
         # Fetch the real code from DB
         cols = ['user_name', 'email_verification_code']
         params = {'email': email}
-        user = users_model.select_columns(cols, params)
+        user = users_model.select_columns_with_where(cols, params)
 
         if user and user[0]['email_verification_code'] == user_code:
             send_welcome_email(email, user[0]['user_name'])

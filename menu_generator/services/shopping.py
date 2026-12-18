@@ -127,8 +127,7 @@ def get_or_create_ingredient(name: str,
     if rows:
         rows = rows[0]
         ingredient_id = rows['id'] if rows and isinstance(rows, dict) else None
-        cat_rows = ingredients_categories_map.select_columns(
-            ['id', 'category_id'], {'ingredient_id': ingredient_id})
+        cat_rows = ingredients_categories_map.select_columns_with_where( ['id', 'category_id'], {'ingredient_id': ingredient_id})
         cat_map = cat_rows[0] if cat_rows else None
         if not cat_map:
             ingredients_categories_map.insert(

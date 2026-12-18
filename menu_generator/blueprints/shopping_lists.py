@@ -259,7 +259,7 @@ def add_list_item(list_id):
         'comment': (payload.get('comment') or '').strip()[:250] or None,
         'user_id': user_id,
     }
-    item_id = shopping_list_items_model.insert(item)
+    item_id = shopping_list_items_model.insert(item, fast=True)
     if not item_id:
         return jsonify({'error': 'Could not save the item.'}), 500
 

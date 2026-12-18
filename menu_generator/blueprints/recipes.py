@@ -37,7 +37,7 @@ def fetch_data_for_recipe_page_render()->dict:
     grouped_categories = group_ingredient_categories(ingredient_categories_model)
     recipe_categories = recipe_categories_model.select_all()
     countries = country_model.select_all()
-    units = units_model.select_columns(['id', 'name'])
+    units = units_model.select_columns_with_where(['id', 'name'])
     user_source_id = source_model.run_query("SELECT id FROM Data_sources WHERE name = %s", ('User_submitted',))
     user_source_id = user_source_id[0]['id'] if user_source_id else None
     

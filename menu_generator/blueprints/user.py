@@ -72,8 +72,8 @@ def profile():
             print(f"Error updating profile for user_id {current_user.id}: {e}")
             flash('An error occurred while updating your profile. Please try again.', 'error')
     columns_to_fetch = ['id', 'name']
-    countries = country_model.select_columns(columns_to_fetch)
-    languages = languages_model.select_columns(columns_to_fetch)
+    countries = country_model.select_columns_with_where(columns_to_fetch)
+    languages = languages_model.select_columns_with_where(columns_to_fetch)
     user_data = users_model.select_by_id(current_user.id)
     return render_template('profile.html', 
                            countries=countries,

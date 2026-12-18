@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from database.models import BaseModel
+from menu_generator.database.models import BaseModel
 ## run 0061_create_lang_table.sql and 0064_add_it_language_col_to_ingredients.sql first
 
 
@@ -18,7 +18,7 @@ languages.insert(lang)
 ingredients = BaseModel("Ingredients")
 update = pd.read_csv("data/ingredients_with_italian_names.csv")
 params = [(row.it, int(row.id)) for row in update.itertuples(index=False)]
-ingredients.update_many(params)
+ingredients.update_many_with_where('it', params)
 
 d_sources = BaseModel("Data_sources")
 source_id = d_sources.run_query("SELECT id FROM Data_sources WHERE name = %s", ("OpenFoodAPI",))

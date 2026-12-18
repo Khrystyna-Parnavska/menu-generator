@@ -44,7 +44,7 @@ def journal():
     if meals_from_db is not None:
         meals_from_db.append({'id': 0, 'name': 'Other'})
         
-    all_recipes = recipe_model.select_columns(['id', 'name'])
+    all_recipes = recipe_model.select_columns_with_where(['id', 'name'])
     journal_entries = journal_model.run_query("""SELECT j.*,
                                                 m.name as meal_type,
                                                 r.name as recipe_name,

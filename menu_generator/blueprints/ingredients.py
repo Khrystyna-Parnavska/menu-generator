@@ -35,7 +35,7 @@ def api_add_ingredient():
     user_language = fetch_user_language(current_user.id, users_model, languages_model)
     try:
         # Check if exists first
-        exists = ingredients_model.select_columns(['id'], {user_language: name})
+        exists = ingredients_model.select_columns_with_where(['id'], {user_language: name})
         if exists:
             return jsonify({'error': 'Already exists'}), 409
 
