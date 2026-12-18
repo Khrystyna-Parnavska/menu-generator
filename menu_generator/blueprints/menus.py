@@ -318,11 +318,9 @@ def update_menu_item():
 def history():
     start_date = request.form.get('start_date', '')
     end_date = request.form.get('end_date', '')
-    print(f"Filtering history from {start_date} to {end_date} for user_id {current_user.id}")
-
     date_clause = ''
     meals_clause = ''
-    params = (current_user.id)
+    params = (current_user.id,)
 
     if start_date and end_date:
         meals_clause = " AND m.menu_date BETWEEN %s AND %s"
@@ -353,8 +351,6 @@ def history():
             entry['meals'] = [meal for meal in meals if meal['menu_id'] == entry['id']]
     else:
         history = []
-    print("Meals associated with history entries:")
-    print(history)
 
     return render_template('history.html', history=history)
 

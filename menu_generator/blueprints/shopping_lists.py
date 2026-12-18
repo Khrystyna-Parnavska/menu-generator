@@ -71,7 +71,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
             if check:
                 # LIST EXISTS:
                 shopping_list_id = check[0]['id']
-                print(f"shop_lis_id value: {shopping_list} line 72")
+
             else:
                 # NEW LIST: Create the header AND snapshot the ingredients ONCE.
                 menu = menu_model.run_fetch("SELECT menu_date FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
@@ -84,7 +84,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
                     "INSERT INTO Shopping_list (name, user_id, menu_id, is_menu) VALUES (%s, %s, %s, %s)",
                     (shopping_list_name, user_id, menu_id, 1)
                 )
-                print(f"shop_lis_id value: {shopping_list} line 82")
+
                 select_items_query = """
                     SELECT
                         %s as shop_list_id,
@@ -120,7 +120,6 @@ def shopping_list(menu_id=None, shop_list_id=None):
     else:
         get_accessible_list(shopping_list_model, shop_list_id, user_id)
         shopping_list_id = shop_list_id 
-        print(f"shop_lis_id value: {shopping_list} line 121")
 
     # Handle Saving (POST)
     if request.method == 'POST':
@@ -150,7 +149,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
                 'if_checked': 1 if checked_values[i] == '1' else 0,
                 'comment': comments[i].strip()[:250] or None,
             })
-        print(shopping_list_id)
+
         return redirect(url_for('shopping_lists.shopping_list', shop_list_id=shopping_list_id, shop_list_name=shop_list_name))
 
 
@@ -172,9 +171,7 @@ def shopping_list(menu_id=None, shop_list_id=None):
         ORDER BY category, name
     """
     items = shopping_list_items_model.run_fetch(db_query, (shopping_list_id,))
-    if items and isinstance(items, list):
-        for item in items:
-            print(item)
+
 
     shop_list = shopping_list_model.run_fetch("SELECT name FROM Shopping_list WHERE id = %s AND deleted_at IS NULL", (shopping_list_id,))
     shop_list = shop_list[0] or None

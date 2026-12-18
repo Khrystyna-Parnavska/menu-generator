@@ -24,7 +24,8 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
             consolidated[ing_id] = {
                 'total_base_mass': 0.0,    # Grams
                 'total_base_volume': 0.0,  # Milliliters
-                'counts': {},              # 'pcs', 'clove', etc.
+                'counts': {},
+                'as_required': set(),               # 'pcs', 'clove', etc.
                 'category_id': cat_id      # Preserve category for UI grouping
             }
 
@@ -46,7 +47,7 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
             consolidated[ing_id]['counts'][unit_name] = consolidated[ing_id]['counts'].get(unit_name, 0) + measure
         else:
             # Handle "to serve" or other subjective units
-            consolidated[ing_id]['counts'][unit_name] = "As required"
+            consolidated[ing_id]['as_required'].add(unit_name)
 
     # Final conversion step
     final_shopping_list = []
@@ -74,7 +75,6 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
                     'units': 'g',
                     'category_id': data['category_id']
                 })
-
         # Add separate entries for items like "2 pcs" or "3 cloves"
         for unit, qty in data['counts'].items():
             final_shopping_list.append({
