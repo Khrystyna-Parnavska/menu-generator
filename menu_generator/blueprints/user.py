@@ -49,7 +49,6 @@ def profile():
 
     if request.method == 'POST':
         new_username = request.form.get('new_name')
-        print(f"DEBUG: Received new username: {new_username} for user_id {current_user.id}")
         if new_username and new_username != current_user.username:
             try:
                 users_model.update(current_user.id, {'user_name': new_username})

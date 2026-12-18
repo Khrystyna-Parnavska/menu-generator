@@ -144,7 +144,6 @@ def fetch_recipe_form_and_update_db(operation_type:str,
             'user_id': current_user.id,
             'recipe_id': new_recipe_id
             })
-        print(f"Inserted new recipe with ID: {new_recipe_id} and added to favorites for user {current_user.id}")
 
     else:
         raise ValueError("Invalid operation type. Must be 'INSERT' or 'UPDATE'.")
@@ -256,7 +255,6 @@ def manual_search(meal_id=None, menu_id=None):
 @bp.route('/select-recipe/<int:meal_index>/<int:recipe_id>/<int:menu_id>', methods=['POST'])
 @login_required
 def select_recipe(meal_index, recipe_id, menu_id):
-    print(f"Selecting recipe {recipe_id} for meal_index {meal_index} in menu_id {menu_id}")
     draft_menu = menu_meals_model.run_fetch("SELECT * FROM Menu_meals WHERE menu_id = %s AND meal_id = %s ORDER BY meal_id ASC", (menu_id, meal_index + 1))
     if draft_menu:
         draft_menu = draft_menu[0]  # Get the single meal entry for this meal_index
@@ -298,7 +296,6 @@ def recipe_details(recipe_id, menu_id=None):
         ORDER BY ri.order_index ASC
     """
     ingredients = recipe_model.run_fetch(query, (recipe_id,))
-    print(ingredients)
     meal_index = request.args.get('meal_index', -1, type=int)
 
     return render_template('recipe_details.html',
@@ -378,7 +375,6 @@ def edit_recipe(recipe_id):
         is_match = False
         for col in active_columns:
             norm_col = col.replace('if_', '').replace('_', ' ');
-            print(f"Comparing meal name '{name}' with column '{norm_col}'")
             # 2. Check if the meal name is in the column OR the column name is in the meal name
             if name in norm_col or norm_col in name:
                 is_match = True
@@ -443,7 +439,6 @@ def delete_recipe(recipe_id):
     try:
         user_id = current_user.id
         from_favorites = request.form.get('from_favorites') == '1'
-        print(F'DEBUG form: {request.form.get("from_favorites")}, from_favorites: {from_favorites}')
         # First, remove from favorites if it exists there to avoid orphaned records
         if_favorite = favorites_recipes_model.run_fetch("SELECT id FROM User_favorite_recipes WHERE recipe_id = %s AND user_id = %s", (recipe_id, current_user.id))
         data = {'deleted_at':datetime.utcnow()}

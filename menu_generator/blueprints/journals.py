@@ -113,7 +113,6 @@ def create_journal_entry():
     if request.method == 'POST':
         meal_id = request.form.get('meal_type')
         meal_fact = request.form.get('meal_fact')
-        print(f"Received form data - Meal ID: {meal_id}, Meal Fact: {meal_fact}")
         recipe_id = request.form.get('recipe_id')
         time_fact = request.form.get('time_fact')
         mood = request.form.get('mood')

@@ -117,7 +117,6 @@ def fetch_today_menu(users_model:BaseModel,
     user_timezone = request.form.get('user_timezone', tz_name or 'UTC')
 
     start_utc, end_utc, now_local = local_time_to_utc_range_now(user_timezone, return_now=True)
-    print(f'local start: {start_utc}, local end: {end_utc}, now_local: {now_local}')
 
     query_today = """
         SELECT *, DATE(created_at) as created_date FROM Menus

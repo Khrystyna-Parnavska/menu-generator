@@ -34,7 +34,6 @@ def fetch_favorites(user_id,
         AND r.deleted_at IS NULL AND f.deleted_at IS NULL
     """
     results = favorites_recipes_model.run_fetch(query, (user_id,))
-    print(f"Fetched {len(results)} favorite recipes for user_id {user_id}.")
     if return_ids_only:
         return [recipe['id'] for recipe in results]
     return results
