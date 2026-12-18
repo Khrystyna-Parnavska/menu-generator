@@ -126,7 +126,7 @@ if __name__ == "__main__":
     conn = create_connection()
     cursor = conn.cursor()
     cursor.execute("SHOW TABLES")
-    tables = [row[0] for row in cursor.fetchall()]
+    tables = [row[0] for row in cursor.fetchall() if isinstance(row, list)]
     cursor.close()
     conn.close()
 

@@ -21,7 +21,7 @@ params = [(row.it, int(row.id)) for row in update.itertuples(index=False)]
 ingredients.update_many_with_where('it', params)
 
 d_sources = BaseModel("Data_sources")
-source_id = d_sources.run_query("SELECT id FROM Data_sources WHERE name = %s", ("OpenFoodAPI",))
+source_id = d_sources.run_fetch("SELECT id FROM Data_sources WHERE name = %s", ("OpenFoodAPI",))
 source_id = source_id[0]['id'] if source_id else None
 
 with open("data/ingredient_en_to_it_lookup_extended.csv", newline="", encoding="utf-8") as f:
@@ -30,4 +30,4 @@ with open("data/ingredient_en_to_it_lookup_extended.csv", newline="", encoding="
 
     placeholders = ", ".join(["%s"] * len(ids))
     query = f"UPDATE Ingredients SET source_id = %s WHERE id IN ({placeholders})"
-    ingredients.run_query(query, (source_id, *ids))
+    ingredients.run_write(query, (source_id, *ids))

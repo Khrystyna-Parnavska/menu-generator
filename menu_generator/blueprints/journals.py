@@ -18,7 +18,7 @@ bp = Blueprint('journals', __name__)
 @bp.route('/journal')
 @login_required
 def journal():
-    user_tz = local_time_to_utc_range_now(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
+    # TODO desplay time and date as local for user
     meals_from_db = meal_model.select_all()
     query_history = """
         SELECT 
@@ -38,14 +38,14 @@ def journal():
         ORDER BY j.created_at DESC
         LIMIT 20
     """
-    history = journal_model.run_query(query_history, (current_user.id,))
+    history = journal_model.run_fetch(query_history, (current_user.id,))
     
     # Ensure 'Other' is available for the dropdown
     if meals_from_db is not None:
         meals_from_db.append({'id': 0, 'name': 'Other'})
         
     all_recipes = recipe_model.select_columns_with_where(['id', 'name'])
-    journal_entries = journal_model.run_query("""SELECT j.*,
+    journal_entries = journal_model.run_fetch("""SELECT j.*,
                                                 m.name as meal_type,
                                                 r.name as recipe_name,
                                                 mm.meal_time as time_display
@@ -87,7 +87,7 @@ def update_journal(journal_id):
                 submitted_at = CURRENT_TIMESTAMP 
             WHERE id = %s AND user_id = %s
         """
-        journal_model.run_query(query, (meal_as_planned, meal_fact, mood, thoughts, journal_id, current_user.id))
+        journal_model.run_write(query, (meal_as_planned, meal_fact, mood, thoughts, journal_id, current_user.id))
 
         flash('Reflection saved!', 'success')
     except Exception as e:
@@ -102,9 +102,10 @@ def update_journal(journal_id):
 def create_journal_entry():
     meals_from_db = meal_model.select_all()
     meals_from_db.append({'id': 0, 'name': 'Other'}) if meals_from_db else None
-    user_time_now = local_time_to_utc_range_now(users_model.select_by_id(current_user.id)['timezone'] or 'UTC', return_now=True)[2]
+    # TODO check time consistency across tables(must be saved as utc)
+    now_utc = datetime.now(timezone.utc)   # aware datetime, e.g. 2026-12-18 17:25:00+00:00
 
-    menus_today = menu_model.run_query("SELECT id FROM Menus WHERE user_id = %s AND menu_date = %s", (current_user.id, user_time_now.date()))
+    menus_today = menu_model.run_fetch("SELECT id FROM Menus WHERE user_id = %s AND menu_date = %s", (current_user.id, now_utc.date()))
     
     if not menus_today:
         menus_today = [{'id': 0, 'name': 'None'}]
@@ -119,9 +120,9 @@ def create_journal_entry():
         thoughts = request.form.get('thoughts')
         try:
             if not meal_fact:
-                menu_meal_id = menu_meals_model.run_query("SELECT id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s", (menus_today[0]['id'], meal_id))[0]['id'] if menus_today and menus_today[0]['id'] != 0 else None
+                menu_meal_id = menu_meals_model.run_fetch("SELECT id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s", (menus_today[0]['id'], meal_id))[0]['id'] if menus_today and menus_today[0]['id'] != 0 else None
                 if menu_meal_id:
-                    journal_model.run_query(
+                    journal_model.run_insert(
                         "INSERT INTO Journal (user_id, menu_meal_id, mood, thoughts, submitted_at) VALUES (%s, %s, %s, %s, %s)",
                         (current_user.id, menu_meal_id, mood, thoughts, datetime.now(timezone.utc))
                     )
@@ -130,8 +131,8 @@ def create_journal_entry():
                      flash('Error while saving planed journal entry: no menu was found for today', 'error')
                 
             elif meal_fact:
-                menu_meal_id = menu_meals_model.run_query("SELECT id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s", (menus_today[0]['id'], meal_id))[0]['id'] if menus_today and menus_today[0]['id'] != 0 else None 
-                journal_model.run_query(
+                menu_meal_id = menu_meals_model.run_fetch("SELECT id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s", (menus_today[0]['id'], meal_id))[0]['id'] if menus_today and menus_today[0]['id'] != 0 else None 
+                journal_model.run_insert(
                         "INSERT INTO Journal (user_id, menu_meal_id, meal_as_planned, meal_fact, recipe_id, time_fact, mood, thoughts, submitted_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                         (current_user.id, menu_meal_id, 0, meal_fact, recipe_id or None, time_fact, mood, thoughts, datetime.now(timezone.utc))
                     )

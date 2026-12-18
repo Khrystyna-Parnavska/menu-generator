@@ -5,8 +5,11 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 if script_dir not in sys.path:
     sys.path.append(script_dir)
 
-from database.models import BaseModel 
-from app import app, mail, local_time_to_utc_range_now, send_email
+from menu_generator.database.models import BaseModel 
+from wsgi import app
+from menu_generator.extensions import  mail
+from menu_generator.services.time_utils import local_time_to_utc_range_now
+from menu_generator.services.emails import send_email
 from flask_mail import Message
 
 db_model = BaseModel('Recipes') 
@@ -36,7 +39,7 @@ def handle_reminders_and_journals():
                 AND mm.meal_time > %s
                 AND m.submitted_at IS NOT NULL
             """
-            to_remind = db_model.run_query(reminder_query, (local_now.date(), local_now.time(), local_now.time()))
+            to_remind = db_model.run_fetch(reminder_query, (local_now.date(), local_now.time(), local_now.time()))
             
             for meal in (to_remind or []):
                 total_work = meal['prep_time'] + meal['cooking_time']
@@ -46,7 +49,7 @@ def handle_reminders_and_journals():
                         f"You have {total_work} minutes of prep and cooking ahead of you. Let's go!")
                 
                 send_email(meal['email'], subject, body)
-                db_model.run_query("UPDATE Menu_meals SET reminder_sent = 1 WHERE id = %s", (meal['id'],))
+                db_model.run_write("UPDATE Menu_meals SET reminder_sent = 1 WHERE id = %s", (meal['id'],))
 
             # --- PART 2: CREATE JOURNAL & REFLECTION EMAIL ---
             # Stays the same: Creates entry once the meal_time has passed
@@ -61,7 +64,7 @@ def handle_reminders_and_journals():
                 AND mm.meal_time <= %s 
                 AND m.user_id = %s
             """
-            db_model.run_query(journal_gen_query, (local_now.date(), local_now.time(), user_id))
+            db_model.run_insert(journal_gen_query, (local_now.date(), local_now.time(), user_id))
 
             # Notify user to fill out the journal
             notif_query = """
@@ -72,10 +75,10 @@ def handle_reminders_and_journals():
                 JOIN Users u ON j.user_id = u.id
                 WHERE j.user_id = %s AND mm.meal_time <= ADDTIME(%s, '00:20:00') AND j.notified = 0
             """
-            to_notify = db_model.run_query(notif_query, (user_id, local_now.time()))
+            to_notify = db_model.run_fetch(notif_query, (user_id, local_now.time()))
             for j in (to_notify or []):
                 send_email(j['email'], "📝 Reflection Time", f"How was your {j['name']}? Your journal is ready.")
-                db_model.run_query("UPDATE Journal SET notified = 1 WHERE id = %s", (j['id'],))
+                db_model.run_write("UPDATE Journal SET notified = 1 WHERE id = %s", (j['id'],))
 
 
 if __name__ == "__main__":

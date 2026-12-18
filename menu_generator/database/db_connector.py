@@ -15,12 +15,10 @@ def create_connection():
             password=os.getenv('DB_PASSWORD'),
             database=os.getenv('DB_NAME')
         )
-        if connection.is_connected():
-            # print("Connection to the database was successful.")
-            return connection 
+        return connection 
     except Error as e:
         print(f"Error: {e}")
-        return None
+        raise 
     
 if __name__ == "__main__":
     conn = create_connection()

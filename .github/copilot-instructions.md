@@ -21,7 +21,6 @@ Project-specific conventions and gotchas
 - Database connection: `create_connection()` uses env vars `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` (set in environment or .env). Keep those keys when creating or mocking connections.
 - Docker hint: `setup_db.py` prints "Is Docker running?" — maintainers expect DB often run in Docker (there is a `docker-compose.yml`). If contributing DB-related code, check both local env and Docker settings.
 - CSV import: `populate_from_csv` in `database/models.py` builds the INSERT by taking the intersection of the model's `columns` and CSV headers (it strips header whitespace and excludes `id`). When adding columns, ensure CSV header names match model `columns` exactly (no hidden spaces).
-- Query pattern: `BaseModel.run_query` opens a new connection per call, uses `cursor(dictionary=True)` for SELECTs and commits non-SELECTs. Avoid persistent global cursors; follow the open/execute/close pattern.
 - Naming quirk: `main.py` imports `meny` while the file is `menu.py`. Be cautious about module names and imports (this appears to be a typo/legacy name).
 
 How to run common workflows (concrete)

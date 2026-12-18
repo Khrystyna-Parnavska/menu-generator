@@ -17,7 +17,7 @@ def create_app():
 
     @login_manager.user_loader
     def load_user(user_id):
-        u = users_model.run_query("SELECT * FROM Users WHERE id = %s", (user_id,))
+        u = users_model.run_fetch("SELECT * FROM Users WHERE id = %s", (user_id,))
         if u:
             return User(u[0])
         return None

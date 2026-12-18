@@ -13,7 +13,7 @@ def check_ingredient():
         return jsonify({'exists': True}) # Don't show button for empty strings
 
     # Check your Ingredients table
-    result = ingredients_model.run_query("SELECT id FROM Ingredients WHERE LOWER(name) = %s AND deleted_at IS NULL", (name,))
+    result = ingredients_model.run_fetch("SELECT id FROM Ingredients WHERE LOWER(name) = %s AND deleted_at IS NULL", (name,))
     len_results = len(result) if isinstance(result, Iterable) else 0
     return jsonify({'exists': len_results > 0})
 
@@ -30,7 +30,7 @@ def api_add_ingredient():
     if not name or not category_id or not density:
         return jsonify({'error': 'Missing data'}), 400
 
-    source_id = source_model.run_query("SELECT id FROM Data_sources WHERE name = %s", ('User_submitted',))
+    source_id = source_model.run_fetch("SELECT id FROM Data_sources WHERE name = %s", ('User_submitted',))
     source_id = source_id[0]['id'] if source_id else None
     user_language = fetch_user_language(current_user.id, users_model, languages_model)
     try:

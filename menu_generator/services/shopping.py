@@ -8,7 +8,7 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
     ingredient_densities: Optional dict mapping ingredient_id to a specific density
     """
 
-    unit_rows = units_model.run_query("SELECT name, category, factor FROM Units")
+    unit_rows = units_model.run_fetch("SELECT name, category, factor FROM Units")
     unit_metadata = {row['name'].lower().strip(): {'category': row['category'], 'factor': float(row['factor'])} for row in unit_rows}
     
     consolidated = {}
@@ -120,7 +120,7 @@ def get_or_create_ingredient(name: str,
         raise ValueError(f"Invalid language: {user_lang}")
 
     name = name.strip().lower()
-    rows = ingredients_model.run_query(
+    rows = ingredients_model.run_fetch(
         f"SELECT id FROM Ingredients WHERE LOWER(name) = LOWER(%s) OR LOWER(`{user_lang}`) = LOWER(%s)",
         (name, name))
 
@@ -141,6 +141,6 @@ def get_or_create_ingredient(name: str,
         ingredients_categories_map.insert(
             {'ingredient_id': ingredient_id, 'category_id': category_id, 'user_id': user_id})
 
-    shown = ingredients_model.run_query(
+    shown = ingredients_model.run_fetch(
         f"SELECT COALESCE(`{user_lang}`, name) AS name FROM Ingredients WHERE id = %s", (ingredient_id,))
     return {'id': ingredient_id, 'name': shown[0]['name'] if shown else name.title()}

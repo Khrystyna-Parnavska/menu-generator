@@ -1,5 +1,6 @@
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime, time, timezone
+from menu_generator.database.tables import users_model
 
 
 def utc_to_local_time(utc_dt, user_timezone):
@@ -7,8 +8,9 @@ def utc_to_local_time(utc_dt, user_timezone):
     utc_dt: The UTC datetime to convert.
     user_timezone: The timezone string (e.g., 'Europe/Stockholm') for the user's local time.
     Returns the corresponding local datetime in the user's timezone.'''
-    user_tz = ZoneInfo(user_timezone)
-    return utc_dt.astimezone(user_tz)
+    if utc_dt.tzinfo is None:
+        utc_dt = utc_dt.replace(tzinfo=timezone.utc) 
+    return utc_dt.astimezone(ZoneInfo(user_timezone))
 
 
 def local_time_to_utc_range_now(user_timezone, return_now=False)->tuple:
@@ -33,3 +35,29 @@ def local_time_to_utc_range_now(user_timezone, return_now=False)->tuple:
     if return_now:
         return utc_start, utc_end, now_local
     return utc_start, utc_end
+
+
+def hh_mm_ss_to_hh_mm(time_db, default_time:str='00:00'):
+    if time_db and hasattr(time_db, 'total_seconds'):
+        ts = int(time_db.total_seconds())
+        time_formatted = f"{ts//3600:02}:{(ts%3600)//60:02}"
+    elif not time_db:
+        time_formatted = default_time # Default if none set
+    return time_formatted
+
+
+def get_users_time_request(user_id, form):
+    """Return the user's current local time.
+    Timezone priority: submitted form value -> timezone saved in DB -> UTC.
+    """
+    tz_name = form.get('user_timezone')
+
+    if not tz_name:
+        user = users_model.select_by_id(user_id)
+        tz_name = user.get('timezone') if user else None
+
+    try:
+        tz = ZoneInfo(tz_name) if tz_name else ZoneInfo('UTC')
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo('UTC')
+    return datetime.now(tz)

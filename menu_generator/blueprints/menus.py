@@ -1,11 +1,13 @@
-from flask import Blueprint, flash, render_template, redirect, url_for, request, current_app, session
+from flask import Blueprint, flash, render_template, redirect, url_for, request, current_app, session, jsonify
 from flask_login import current_user, login_required
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from urllib.parse import quote
 
-from menu_generator.database.tables import meal_model, menu_model, menu_meals_model, recipe_model, shopping_list_model, shopping_list_items_model
-from menu_generator.services.menu_utils import clean_menu_draft, fetch_menu_by_date, generate_menu, generate_meal, validate_menu_id
+from menu_generator.database.tables import meal_model, menu_model, menu_meals_model, recipe_model, shopping_list_model, shopping_list_items_model, users_model
+from menu_generator.services.menu_utils import clean_menu_draft, fetch_menu_by_date, generate_menu, generate_meal, validate_menu_id, fetch_meals_for_existing_menu
 from menu_generator.services.permissions import get_owned_menu
+from menu_generator.services.time_utils import hh_mm_ss_to_hh_mm
 
 
 
@@ -19,7 +21,7 @@ def menu():
     # 1. Get all meal types for the "Include Meals" checkboxes
     all_meals = meal_model.select_all()
 
-    # 2. Fetch all menus for this user that have NOT been submitted yet
+    # 2. Fetch all menus for this user that have not been submitted yet
     # We order by date so the oldest draft appears first
     query_drafts = """
         SELECT id, menu_date
@@ -28,43 +30,25 @@ def menu():
         AND deleted_at IS NULL
         ORDER BY menu_date ASC
     """
-    db_drafts = menu_model.run_query(query_drafts, (current_user.id,))
+    db_drafts = menu_model.run_fetch(query_drafts, (current_user.id,))
 
     menu_drafts_formatted = []
+    if isinstance(db_drafts, list):
+        for draft in db_drafts:
+            m_id = draft['id']
+            m_date = draft['menu_date']
 
-    for draft in db_drafts:
-        m_id = draft['id']
-        m_date = draft['menu_date']
+            # 3. Fetch the meals for this draft ID
+            meals = fetch_meals_for_existing_menu(m_id, menu_meals_model)
+            if isinstance(meals, list):
+                # 4. Format time (HH:MM)
+                for meal in meals:
+                    meal['meal_time']=hh_mm_ss_to_hh_mm(meal['meal_time'])
 
-        # 3. Fetch the meals for this specific draft ID
-        query_meals = """
-                    SELECT m.id AS menu_id,
-                        mm.*, r.name AS recipe_name, ml.name AS meal_type
-                    FROM Menus m
-                    LEFT JOIN (
-                        Menu_meals mm
-                        JOIN Recipes r ON mm.recipe_id = r.id
-                        JOIN Meals ml  ON mm.meal_id = ml.id AND mm.deleted_at IS NULL
-                    ) ON mm.menu_id = m.id
-                    WHERE m.id = %s
-                    AND m.deleted_at IS NULL
-                    ORDER BY mm.meal_time ASC
-                """
-        meals = menu_meals_model.run_query(query_meals, (m_id,))
 
-        # 4. Format time (HH:MM) for the HTML time input
-        for meal in meals:
-            if meal['meal_time'] and hasattr(meal['meal_time'], 'total_seconds'):
-                ts = int(meal['meal_time'].total_seconds())
-                meal['meal_time'] = f"{ts//3600:02}:{(ts%3600)//60:02}"
-            elif not meal['meal_time']:
-                meal['meal_time'] = "12:00" # Default if none set
+            # 5. Structure it into the {menu_id: {date: [meals]}}
+            menu_drafts_formatted.append({m_id: {m_date: meals}})
 
-        # 5. Structure it into the {menu_id: {date: [meals]}} format expected by menu.html
-        menu_drafts_formatted.append({m_id: {m_date: meals}})
-        
-    for menu in menu_drafts_formatted:
-        print(menu)
     return render_template('menu.html',
                            all_meals=all_meals,
                            menus=menu_drafts_formatted)
@@ -76,7 +60,7 @@ def init_plan():
     selected_names = request.form.getlist('meals')
     user_time_zone = request.form.get('user_timezone', 'UTC')
     start_date = request.form.get('start_date')
-    duration_days = request.form.get('duration_days')
+    duration_days = request.form.get('duration_days') or '0'
 
     if not selected_names:
         error_message="Please select at least one meal!"
@@ -84,11 +68,10 @@ def init_plan():
 
     current_date = datetime.now(ZoneInfo(user_time_zone)).date()
     last_valid_date = current_date + timedelta(days=7)
-    n_menus_in_range = menu_model.run_query("""
-                                                SELECT COUNT(*) as count FROM Menus
+    n_menus_in_range = menu_model.run_fetch("""SELECT COUNT(*) as count FROM Menus
                                                 WHERE user_id = %s AND menu_date > %s AND deleted_at IS NULL
                                             """, (current_user.id, current_date))
-    n_menus_in_range = n_menus_in_range[0]['count'] if n_menus_in_range else 0
+    n_menus_in_range = n_menus_in_range[0]['count'] if isinstance(n_menus_in_range, list) and n_menus_in_range else 0
     if not start_date:
         error_message="Please select a start date!"
         return render_template('menu.html', error=error_message, all_meals=meals_from_db)
@@ -109,10 +92,9 @@ def init_plan():
 
     for day in range(int(duration_days or 1)):
         current_date = datetime.strptime(start_date, '%Y-%m-%d').date() + timedelta(days=day)
-        if_draft_already_exists = menu_model.run_query("""
-            SELECT id FROM Menus WHERE user_id = %s AND menu_date = %s
-        """, (current_user.id, current_date))
-        if if_draft_already_exists:
+        draft_existing = menu_model.run_fetch("""SELECT id FROM Menus WHERE user_id = %s AND menu_date = %s AND deleted_at IS NULL
+                                                """, (current_user.id, current_date))
+        if draft_existing:
             error_message = f"A menu for {current_date} already exists. Please choose a different date range or edit the existing menu."
             return render_template('menu.html', error=error_message, all_meals=meals_from_db)
 
@@ -120,16 +102,7 @@ def init_plan():
         if menu_current_date:
             menu_id = menu_current_date['id']
             menu_if_submitted = menu_current_date['submitted_at'] is not None
-            query_meals = """
-                SELECT mm.*, r.name as recipe_name, m.name as meal_type
-                FROM Menu_meals mm
-                JOIN Recipes r ON mm.recipe_id = r.id
-                JOIN Meals m ON mm.meal_id = m.id
-                WHERE mm.menu_id = %s
-                AND mm.deleted_at IS NULL
-
-            """
-            menu_meals = menu_meals_model.run_query(query_meals, (menu_id,))
+            menu_meals = fetch_meals_for_existing_menu(menu_id, menu_meals_model)
             flash(f"Menu for {current_date} already exists and has been loaded.", "info")
 
             if menu_id and menu_if_submitted:
@@ -139,6 +112,7 @@ def init_plan():
         else:
             # 2. Create a new menu and get its ID
             menu_id = menu_model.insert({'user_id': current_user.id, 'menu_date': current_date})
+
             menu_meals = generate_menu(menu_id, selected_names, meal_model, recipe_model)
             for meal in menu_meals:
                 try:
@@ -172,7 +146,7 @@ def regenerate_meal(meal_id):
 
     # 1. Fetch current meal to get its existing time
     query = "SELECT meal_time, meal_id FROM Menu_meals WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
-    current_meal_data = menu_meals_model.run_query(query, (menu_id, meal_id))
+    current_meal_data = menu_meals_model.run_fetch(query, (menu_id, meal_id))
 
     if not current_meal_data:
         flash("Meal not found in drafts.", "error")
@@ -193,7 +167,7 @@ def regenerate_meal(meal_id):
                     if_picked_manually = 0
                 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
-            menu_meals_model.run_query(update_query, (
+            menu_meals_model.run_write(update_query, (
                 new_recipe[0]['id'],
                 existing_time,
                 menu_id,
@@ -214,7 +188,7 @@ def regenerate_full_menu(menu_id):
     get_owned_menu(menu_id, current_user.id)
     # 1. Fetch all meal slots currently in this draft
     query = "SELECT meal_id FROM Menu_meals WHERE menu_id = %s AND deleted_at IS NULL"
-    current_meals = menu_meals_model.run_query(query, (menu_id,))
+    current_meals = menu_meals_model.run_fetch(query, (menu_id,))
 
     if not current_meals:
         flash("Menu not found.", "error")
@@ -233,7 +207,7 @@ def regenerate_full_menu(menu_id):
                     if_picked_manually = 0
                 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
-            menu_meals_model.run_query(update_query, (new_recipe[0]['id'], menu_id, db_meal_id))
+            menu_meals_model.run_write(update_query, (new_recipe[0]['id'], menu_id, db_meal_id))
 
     flash(f"Entire menu for draft #{menu_id} has been regenerated!", "success")
     return redirect(url_for('menus.menu'))
@@ -246,7 +220,7 @@ def submit_final_menu():
     meal_count = int(request.form.get('meal_count', 0))
     validate_menu_id(menu_id, current_user.id)
     # 2. Check if already submitted
-    menu_data = menu_model.run_query("SELECT submitted_at FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
+    menu_data = menu_model.run_fetch("SELECT submitted_at FROM Menus WHERE id = %s AND deleted_at IS NULL", (menu_id,))
     if not menu_data:
         return redirect(url_for('menus.menu'))
 
@@ -264,10 +238,10 @@ def submit_final_menu():
                 SET meal_time = %s
                 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL
             """
-            menu_meals_model.run_query(update_query, (m_time, menu_id, m_id))
+            menu_meals_model.run_write(update_query, (m_time, menu_id, m_id))
 
         # 4. Finalize the menu timestamp
-        menu_model.run_query(
+        menu_model.run_write(
             "UPDATE Menus SET submitted_at = %s WHERE id = %s",
             (datetime.now(timezone.utc), menu_id)
         )
@@ -329,12 +303,12 @@ def delete_all_drafts():
 def update_menu_item():
     user_id = current_user.id
     # TODO fix meal_id/meal_index bug.
-    recipe_id = int(request.form.get('recipe_id'))
+    recipe_id = request.form.get('recipe_id')
     menu_id = request.form.get('menu_id')
-    meal_id = int(request.form.get('meal_id'))
+    meal_id = request.form.get('meal_id')
     validate_menu_id(menu_id, user_id)
     query = "UPDATE Menu_meals SET recipe_id = %s, if_picked_manually = 1 WHERE menu_id = %s AND meal_id = %s AND deleted_at IS NULL"
-    menu_meals_model.run_query(query, (recipe_id, menu_id, meal_id))
+    menu_meals_model.run_write(query, (recipe_id, menu_id, meal_id))
 
     flash("Menu updated!", "success")
     return redirect(url_for('menus.menu'))
@@ -371,8 +345,8 @@ def history():
         WHERE m.user_id = %s{meals_clause} AND mm.deleted_at IS NULL AND m.deleted_at IS NULL
         ORDER BY m.created_at DESC, mm.meal_time ASC;
         """
-    history = recipe_model.run_query(history_query, params)
-    meals = recipe_model.run_query(meals_query, params)
+    history = recipe_model.run_fetch(history_query, params)
+    meals = recipe_model.run_fetch(meals_query, params)
     if history:
         for entry in history:
             entry['date'] = entry['menu date'].strftime("%B %d, %Y")
@@ -383,3 +357,83 @@ def history():
     print(history)
 
     return render_template('history.html', history=history)
+
+@bp.route('/get_calendar_link/<int:meal_id>/<int:menu_id>')
+def get_calendar_link(meal_id, menu_id):
+    try:
+        query = '''SELECT r.name as recipe_name, mm.menu_id, mm.meal_time, m.menu_date
+                 FROM Menu_meals mm
+                 JOIN Recipes r ON mm.recipe_id = r.id
+                 JOIN Menus m ON mm.menu_id = m.id
+                 WHERE mm.meal_id = %s 
+                 AND mm.menu_id = %s 
+                 AND mm.deleted_at IS NULL  
+                 AND m.deleted_at IS NULL'''
+        result = recipe_model.run_fetch(query, (meal_id, menu_id))
+        if not result:
+            return redirect(url_for('menu'))
+        user = users_model.select_by_id(current_user.id)
+        user_tz  = user['timezone'] if isinstance(user, dict) else 'UTC'
+        user_tz = ZoneInfo(user_tz)
+
+        result = result[0] or None
+        if not result:
+            return redirect(url_for('menu'))
+        meal = result
+        menu_date = meal['menu_date']
+        raw_time = meal['meal_time']
+
+        naive_start = datetime.combine(menu_date, (datetime.min + raw_time).time())
+
+        # 3. LOCALIZE it (Tell Python: "This 18:00 is Kyiv time")
+        local_start = datetime.now(user_tz).replace(year=naive_start.year, month=naive_start.month, day=naive_start.day, hour=naive_start.hour, minute=naive_start.minute, second=0, microsecond=0)
+
+        # 4. CONVERT to UTC (This changes 18:00 Kyiv to 16:00 UTC)
+        utc_start = local_start.astimezone(timezone.utc)
+
+        # 5. Add your duration to the UTC time
+        utc_end = utc_start + timedelta(minutes=30)
+
+        # 6. Format for Google (The 'Z' now correctly refers to 16:00 UTC)
+        start_fmt = utc_start.strftime('%Y%m%dT%H%M%SZ')
+        end_fmt = utc_end.strftime('%Y%m%dT%H%M%SZ')
+
+        # 4. Build the URL
+        title = quote(f"🍽️ Meal: {meal['recipe_name']}")
+        calendar_url = (
+            f"https://www.google.com/calendar/render?action=TEMPLATE"
+            f"&text={title}"
+            f"&dates={start_fmt}/{end_fmt}"
+            f"&details=Time+to+eat!"
+        )
+
+        return redirect(calendar_url)
+
+    except Exception as e:
+        print(f"Calendar Error: {e}")
+        return redirect(url_for('menu'))
+
+@bp.route('/update_meal_time', methods=['POST'])
+def update_meal_time():
+    data = request.get_json(silent=True) or {}
+    menu_id = data.get('menu_id') or '0'
+    meal_id = data.get('meal_id')
+    new_meal_time = str(data.get('meal_time')
+)
+    get_owned_menu(int(menu_id), current_user.id)
+
+    if not isinstance(menu_id, int) or not isinstance(meal_id, int):
+        return jsonify(error='Invalid ids'), 400
+    try:
+        datetime.strptime(new_meal_time, '%H:%M')
+    except (TypeError, ValueError):
+        return jsonify(error='Invalid time'), 400
+    params = {'menu_id':menu_id, 'meal_id':meal_id}
+    current_meal_time = menu_meals_model.select_columns_with_where(['meal_time'], where_params=params)
+    if isinstance(current_meal_time, list) and current_meal_time:
+        current_meal_time = hh_mm_ss_to_hh_mm(current_meal_time[0]['meal_time'])
+    else: 
+        return jsonify(error='Meal not found'), 404
+    if current_meal_time != new_meal_time:
+        menu_meals_model.update_with_where({'meal_time':new_meal_time}, where_params=params)  
+    return jsonify(ok=True)

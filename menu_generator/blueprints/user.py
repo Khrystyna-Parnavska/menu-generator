@@ -17,7 +17,7 @@ def user_feedback():
         message = request.form.get('message')
 
         try:
-            feedback_model.run_query(
+            feedback_model.run_insert(
                 "INSERT INTO Feedback (user_id, page_ref, category, rating, message) VALUES (%s, %s, %s, %s, %s)",
                 (current_user.id, page_ref, category, rating, message)
             )

@@ -19,15 +19,15 @@ bp = Blueprint('auth', __name__)   # no url_prefix, so URLs stay the same
 def signin():
     if request.method == 'POST':
         email = request.form.get('email')
-        password = request.form.get('password')
+        password = request.form.get('password') or 'a'
         user_timezone = request.form.get('user_timezone', 'UTC')
 
         where = "WHERE email = %s"
         params =  (email,)
-        user_data = users_model.select_all(where, params)
+        user_data = users_model.select_columns_with_where(where_clause=where, where_values=params)
         user_data = user_data[0] if isinstance(user_data, list) and user_data else None
 
-        if user_data and check_password_hash(user_data.get('password_hash'), password):
+        if user_data and check_password_hash(user_data.get('password_hash', ''), password):
             user = User(user_data)
             users_model.update(user.id, {'timezone': user_timezone})
 
@@ -49,7 +49,7 @@ def signup():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         email = request.form.get('email', '').strip()
-        password = request.form.get('password')
+        password = request.form.get('password') or ''
         confirm_password = request.form.get('confirm_password')
 
         # 1. Basic Validation
@@ -68,13 +68,13 @@ def signup():
 
         try:
             # 3. Check if user already exists
-            existing_user = users_model.run_query("SELECT id FROM Users WHERE email = %s OR user_name = %s", (email, username))
+            existing_user = users_model.run_fetch("SELECT id FROM Users WHERE email = %s OR user_name = %s", (email, username))
             if existing_user:
                 flash('Email or Username already registered.', 'error')
                 return redirect(url_for('auth.signup'))
 
             # 4. Get Role ID safely
-            roles = users_model.run_query("SELECT id FROM User_roles WHERE name = 'user'")
+            roles = users_model.run_fetch("SELECT id FROM User_roles WHERE name = 'user'")
             role_id = roles[0]['id'] if roles else 1 # Fallback to ID 1 if roles table is empty
 
             # 5. Prepare Security Data
@@ -131,7 +131,7 @@ def verify_email():
         if user and user[0]['email_verification_code'] == user_code:
             send_welcome_email(email, user[0]['user_name'])
             # SUCCESS: Mark as verified
-            users_model.run_query("UPDATE Users SET is_verified = %s WHERE email = %s", (True, email))
+            users_model.run_write("UPDATE Users SET is_verified = %s WHERE email = %s", (True, email))
             session.pop('unverified_email', None)
             flash('Email verified! You can now log in.', 'success')
             return redirect(url_for('auth.signin'))
@@ -148,7 +148,7 @@ def resend_code():
         return redirect(url_for('auth.signin'))
 
     new_code = str(random.randint(100000, 999999))
-    users_model.run_query("UPDATE Users SET email_verification_code = %s WHERE email = %s", (new_code, email))
+    users_model.run_write("UPDATE Users SET email_verification_code = %s WHERE email = %s", (new_code, email))
 
     # Send the email again
     send_email(email, 
@@ -162,7 +162,7 @@ def resend_code():
 def reset_password_request():
     if request.method == 'POST':
         email = request.form.get('user_email')
-        user = users_model.run_query("SELECT id FROM Users WHERE email = %s", (email,))
+        user = users_model.run_fetch("SELECT id FROM Users WHERE email = %s", (email,))
         if user:
             flash('If that email is registered, you will receive reset instructions.', 'info')
 
@@ -177,7 +177,7 @@ def reset_password_request():
 @bp.route('/reset_password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     if request.method == 'POST':
-        new_password = request.form.get('password')
+        new_password = request.form.get('password') or ''
         confirm_password = request.form.get('confirm_password')
 
         if new_password == confirm_password:
@@ -185,7 +185,7 @@ def reset_password(token):
             new_password_hash = generate_password_hash(new_password, method='pbkdf2:sha256')
             email = verify_reset_token(token)
             if email:
-                users_model.run_query("UPDATE Users SET password_hash = %s WHERE email = %s", (new_password_hash, email))
+                users_model.run_write("UPDATE Users SET password_hash = %s WHERE email = %s", (new_password_hash, email))
                 flash('Your password has been reset!', 'success')
                 return redirect(url_for('auth.signin'))
             else:

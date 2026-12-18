@@ -10,7 +10,7 @@ from menu_generator.database.models import BaseModel
 def clean_menu_draft(user_id, user_model, menu_model):
     user_tz = user_model.select_by_id(user_id)['timezone'] or 'UTC'
     current_date = local_time_to_utc_range_now(user_tz, return_now=True)[2].date()  # Get current local date in user's timezone
-    unfinished_menu = menu_model.run_query("SELECT * FROM Menus WHERE user_id = %s AND DATE(created_at) = %s AND submitted_at IS NULL AND deleted_at IS NULL", (user_id, current_date))
+    unfinished_menu = menu_model.run_fetch("SELECT * FROM Menus WHERE user_id = %s AND DATE(created_at) = %s AND submitted_at IS NULL AND deleted_at IS NULL", (user_id, current_date))
     if unfinished_menu:
         menu_id = unfinished_menu[0]['id']
         menu_model.update(menu_id,{'deleted_at':datetime.utcnow()})
@@ -32,7 +32,7 @@ def generate_meal(meal_id:int,
     database that matches that meal type.
     Returns a single recipe dictionary in a list if return_recipe_list is False, or a list of matching recipes if return_recipe_list is True.'''
     col = match_meal_to_recipe(meal_model, meal_id, recipe_model.columns)
-    list_recipes = recipe_model.run_query(f"SELECT * FROM Recipes WHERE {col} = %s AND deleted_at IS NULL", (1,))
+    list_recipes = recipe_model.run_fetch(f"SELECT * FROM Recipes WHERE {col} = %s AND deleted_at IS NULL", (1,))
     if return_recipe_list:
         return list_recipes
     recipe = random.choice(list_recipes)
@@ -50,7 +50,7 @@ def generate_menu(menu_id:int,
 
     for name in selected_meals:
         
-        meal = meal_model.run_query("SELECT id, default_time FROM Meals WHERE name = %s", (name,))
+        meal = meal_model.run_fetch("SELECT id, default_time FROM Meals WHERE name = %s", (name,))
         meal = meal[0] if meal else {}
         meal_id = meal['id']
         meal_time_default = meal['default_time']
@@ -89,6 +89,21 @@ def generate_menu(menu_id:int,
     return draft_menu_meals
 
 
+
+def fetch_meals_for_existing_menu(menu_id:int, menu_meals_model:BaseModel):
+    query_meals = """
+                     SELECT mm.*, r.name as recipe_name, m.name as meal_type
+                     FROM Menu_meals mm
+                     JOIN Recipes r ON mm.recipe_id = r.id
+                     JOIN Meals m ON mm.meal_id = m.id
+                     WHERE mm.menu_id = %s
+                     AND mm.deleted_at IS NULL
+     
+                 """
+    menu_meals = menu_meals_model.run_fetch(query_meals, (menu_id,))
+    return menu_meals
+
+
 def fetch_today_menu(users_model:BaseModel,
                      menu_model:BaseModel,
                      menu_meals_model:BaseModel
@@ -97,7 +112,9 @@ def fetch_today_menu(users_model:BaseModel,
     If not, it returns an empty list, indicating that a new menu should be generated. It also handles timezone conversion to ensure that "today"
     is based on the user's local time.
     Returns a tuple containing the list of meals for today's menu, the menu_id if it exists, and a success message if the menu has already been submitted.'''
-    user_timezone = request.form.get('user_timezone', users_model.select_by_id(current_user.id)['timezone'] or 'UTC')
+    user = users_model.select_by_id(current_user.id)
+    tz_name = user.get('timezone') if user else None
+    user_timezone = request.form.get('user_timezone', tz_name or 'UTC')
 
     start_utc, end_utc, now_local = local_time_to_utc_range_now(user_timezone, return_now=True)
     print(f'local start: {start_utc}, local end: {end_utc}, now_local: {now_local}')
@@ -110,7 +127,7 @@ def fetch_today_menu(users_model:BaseModel,
         ORDER BY created_at DESC
         LIMIT 1
     """
-    latest_menu = menu_model.run_query(query_today, (current_user.id, start_utc, end_utc))
+    latest_menu = menu_model.run_fetch(query_today, (current_user.id, start_utc, end_utc))
 
     draft_meals = []
     menu_id = None
@@ -124,15 +141,7 @@ def fetch_today_menu(users_model:BaseModel,
             success_message = "You have already submitted today's menu."
 
         # Fetch associated meals regardless, so they show up on the page
-        query_meals = """
-            SELECT mm.*, r.name as recipe_name, m.name as meal_type
-            FROM Menu_meals mm
-            JOIN Recipes r ON mm.recipe_id = r.id
-            JOIN Meals m ON mm.meal_id = m.id
-            WHERE mm.menu_id = %s 
-            AND mm.deleted_at IS NULL
-        """
-        draft_meals = menu_meals_model.run_query(query_meals, (menu_id,))
+        draft_meals = fetch_meals_for_existing_menu(menu_id, menu_meals_model)
 
     return draft_meals, menu_id, success_message
 
@@ -148,7 +157,7 @@ def fetch_menu_by_date(user_id, menu_date, menu_model):
         ORDER BY created_at DESC
         LIMIT 1
     """
-    menu = menu_model.run_query(query, (user_id, menu_date))
+    menu = menu_model.run_fetch(query, (user_id, menu_date))
     return menu[0] if menu else None
 
 
@@ -158,3 +167,4 @@ def validate_menu_id(menu_id, user_id):
             get_owned_menu(menu_id, user_id)
     if not menu_id:
             return redirect(url_for('menus.menu'))
+

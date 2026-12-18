@@ -1,7 +1,6 @@
 import os
-from app import menu
-from database.db_connector import create_connection
-from database.models import BaseModel
+from menu_generator.database.db_connector import create_connection
+from menu_generator.database.models import BaseModel
 import pandas as pd
 
 def run_schema( path='database', schema_file_name='schema.sql'):
@@ -143,7 +142,7 @@ if __name__ == "__main__":
     populate_meals(meals_model)
 
     #populate countries
-    countries_model.populate_from_csv(os.path.join('data', 'countries_db.csv'), 'Countries', delimiter=',')
+    countries_model.populate_from_csv(os.path.join('data', 'countries_db.csv'), 'Countries')
     #None country for testing purposes #TODO - consider removing this and using NULL values instead
     countries_model.insert({'name': 'None', 'code': '00'})
 
@@ -160,14 +159,14 @@ if __name__ == "__main__":
     print('Inserting data sources...')
     source_model.insert_many(sources_dict)
 
-    themealdb_id = source_model.run_query("SELECT id FROM Data_sources WHERE name = %s", ('TheMealDB',))[0]['id']
-    menu_generator_id = source_model.run_query("SELECT id FROM Data_sources WHERE name = %s", ('Menu_Generator',))[0]['id']
+    themealdb_id = source_model.run_fetch("SELECT id FROM Data_sources WHERE name = %s", ('TheMealDB',))[0]['id']
+    menu_generator_id = source_model.run_fetch("SELECT id FROM Data_sources WHERE name = %s", ('Menu_Generator',))[0]['id']
 
     #ingredients_the_meal_db
-    recipes_model.populate_from_csv(os.path.join('data', 'ingredient_categories.csv'), 'Ingredient_categories', delimiter=',')
-    others_id = recipes_model.run_query("SELECT id FROM Ingredient_categories WHERE name = %s", ('Other',))[0]['id']
-    recipes_model.populate_from_csv(os.path.join('data', 'ingredients_db_the_meal_db.csv'), 'Ingredients', delimiter=',')
-    ingredients_model.run_query("UPDATE Ingredients SET source_id = %s", (themealdb_id,))
+    recipes_model.populate_from_csv(os.path.join('data', 'ingredient_categories.csv'), 'Ingredient_categories')
+    others_id = recipes_model.run_fetch("SELECT id FROM Ingredient_categories WHERE name = %s", ('Other',))[0]['id']
+    recipes_model.populate_from_csv(os.path.join('data', 'ingredients_db_the_meal_db.csv'), 'Ingredients')
+    ingredients_model.run_write("UPDATE Ingredients SET source_id = %s", (themealdb_id,))
 
 
     #ingredient categories map
@@ -178,21 +177,21 @@ if __name__ == "__main__":
             ing_cat_map_model.insert({'ingredient_id': ingredient['id'], 'category_id': others_id, 'source_id': menu_generator_id})
     
     #units
-    units_model.populate_from_csv(os.path.join('data', 'units.csv'), 'Units', delimiter=',')
-    units_model.run_query("UPDATE Units SET source_id = %s", (menu_generator_id,))
+    units_model.populate_from_csv(os.path.join('data', 'units.csv'), 'Units')
+    units_model.run_write("UPDATE Units SET source_id = %s", (menu_generator_id,))
 
     #recipe_categories
-    recipe_categories_model.populate_from_csv(os.path.join('data', 'recipe_categories_the_meal_db.csv'), 'Recipe_categories', delimiter=',')
-    recipe_categories_model.run_query("UPDATE Recipe_categories SET source_id = %s", (themealdb_id,))
+    recipe_categories_model.populate_from_csv(os.path.join('data', 'recipe_categories_the_meal_db.csv'), 'Recipe_categories')
+    recipe_categories_model.run_write("UPDATE Recipe_categories SET source_id = %s", (themealdb_id,))
 
-    recipe_categories_model.populate_from_csv(os.path.join('data', 'recipe_categories_menu_generator.csv'), 'Recipe_categories', delimiter=',')
-    recipe_categories_model.run_query("UPDATE Recipe_categories SET source_id = %s WHERE source_id IS NULL", (menu_generator_id,))
+    recipe_categories_model.populate_from_csv(os.path.join('data', 'recipe_categories_menu_generator.csv'), 'Recipe_categories')
+    recipe_categories_model.run_write("UPDATE Recipe_categories SET source_id = %s WHERE source_id IS NULL", (menu_generator_id,))
 
 
     #recipes
-    recipes_model.populate_from_csv(recipes_path, 'Recipes', delimiter=',')
-    recipes_model.run_query("UPDATE Recipes SET source_id = %s", (themealdb_id,))
+    recipes_model.populate_from_csv(recipes_path, 'Recipes')
+    recipes_model.run_write("UPDATE Recipes SET source_id = %s", (themealdb_id,))
 
     #recipe_ingredients
-    recipe_ingredients_model.populate_from_csv(os.path.join('data', 'recipe_ingredients_db_the_meal_db.csv'), 'Recipes_ingredients', delimiter=',')
-    recipe_ingredients_model.run_query("UPDATE Recipes_ingredients SET source_id = %s", (themealdb_id,))
+    recipe_ingredients_model.populate_from_csv(os.path.join('data', 'recipe_ingredients_db_the_meal_db.csv'), 'Recipes_ingredients')
+    recipe_ingredients_model.run_write("UPDATE Recipes_ingredients SET source_id = %s", (themealdb_id,))
