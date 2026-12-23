@@ -134,7 +134,7 @@
                         <!-- name: truncates instead of pushing other columns and comment button-->
                         <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
                             <span class="item-name-text" onclick="this.style.whiteSpace = this.style.whiteSpace === 'normal' ? 'nowrap' : 'normal'"
-                                style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: white; cursor: pointer;">
+                                style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--color-text); font-weight: bold; cursor: pointer;">
                                 {{ item.name }}
                             </span>
 
@@ -157,7 +157,7 @@
                         <!-- unit -->
                         <input type="text" name="item_units[]" value="{{ item.units  or 'Pcs'}}" list="existing-units" placeholder="unit"
                             style="background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.15);
-                                    color: white; text-align: center; font-size: 13px;
+                                    color: var(--color-text); text-align: center; font-size: 13px;
                                     width: 100%; min-width: 0; padding: 8px 2px;">
 
                         <!-- price -->

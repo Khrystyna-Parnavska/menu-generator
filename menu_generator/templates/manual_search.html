@@ -6,11 +6,11 @@
 
 {% block body %}
 <div class="selection-container" style="padding: 20px;">
-    <h2 style="text-align: center; color: var(--text-pink);">Pick a Recipe</h2>
+    <h2 class="page-title">Pick a Recipe</h2>
     
     {% if menu_id %}
     <div style="text-align: center; margin-top: 30px; margin-bottom: 30px;">
-        <a href="{{ url_for('menus.menu') }}" style="color: var(--text-pink);">Back to Menu</a>
+        <a class="text-link" href="{{ url_for('menus.menu') }}">Back to Menu</a>
     </div>
     {% endif %}
 
@@ -31,18 +31,18 @@
                     </option>
                 {% endfor %}
             </select>
-            <label class="meal-checkbox-card" style="display: flex; align-items: center; margin: 0; padding: 0 15px; height: 40px; background: rgba(255,255,255,0.05); border: 1px solid var(--accent-purple); border-radius: 20px; cursor: pointer;">
+            <label class="meal-checkbox-card" style="display: flex; align-items: center; margin: 0; padding: 0 15px; height: 40px; border-radius: 20px; cursor: pointer;">
                 <input type="checkbox" name="show_favorites" id="favs" value="1" 
                     {% if request.args.get('show_favorites') == '1' %}checked{% endif %}>
                 <span class="checkmark" style="margin-right: 0;"></span>
                 <span class="meal-label" style="font-size: 0.8em; white-space: nowrap;">Show Favorites</span>
             </label>
-            <button type="submit" class="action-btn" style="min-height: 40px; background-color: var(--text-pink)" >Filter</button>
+            <button type="submit" class="btn-primary action-btn" style="min-height: 40px;" >Filter</button>
         </div>
     </form>
 
     <div style="display: flex; justify-content: center; margin-bottom: 20px;">
-        <a href="{{ url_for('recipes.add_recipe') }}" class="action-btn" style="text-decoration: none; background-color: var(--bright-purple);">
+        <a href="{{ url_for('recipes.add_recipe') }}" class="action-btn" style="text-decoration: none;">
             + Add New Recipe
         </a>
     </div>
@@ -75,7 +75,7 @@
                     </form>
                     {% if recipe.created_by_user_id == user_id %}
                         <form action="{{ url_for('recipes.delete_recipe', recipe_id=recipe.id) }}" method="POST">
-                                            <button type="submit" class="card-btn view-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Delete Recipe</button>
+                                            <button type="submit" class="card-btn btn-danger" style="width: 100%; padding: 12px;">Delete Recipe</button>
                         </form>
                     {% endif %}
                     {% if meal_id and menu_id %}
@@ -84,7 +84,7 @@
                             <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
                             <input type="hidden" name="menu_id" value="{{ menu_id }}">
                             <input type="hidden" name="meal_id" value="{{ meal_id }}">
-                            <button type="submit" class="card-btn view-btn" style="width: 100%; padding: 12px; background-color: var(--text-pink); color: white;">Select for Menu</button>
+                            <button type="submit" class="card-btn select-btn" style="width: 100%; padding: 12px;">Select for Menu</button>
                         </form>
                     {% endif %}
                 </div>
@@ -94,7 +94,7 @@
     
     {% if menu_id %}
     <div style="text-align: center; margin-top: 30px;">
-        <a href="{{ url_for('menus.menu') }}" style="color: var(--text-pink);">Back to Menu</a>
+        <a class="text-link" href="{{ url_for('menus.menu') }}">Back to Menu</a>
     </div>
     {% endif %}
 </div>

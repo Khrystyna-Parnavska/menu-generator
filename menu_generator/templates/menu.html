@@ -34,7 +34,7 @@
             {% for meal in all_meals %}
             <label class="meal-checkbox-label" style="display: flex; align-items: center; gap: 10px; padding: 10px; background: rgba(255,255,255,0.02); border-radius: 8px; cursor: pointer;">
                 <input type="checkbox" name="meals" value="{{ meal['name'] }}" checked> 
-                <span style="color: white;">{{ meal['name'] }}</span>
+                <span style="color: var(--color-main); font-weight: bold;">{{ meal['name'] }}</span>
             </label>
             {% endfor %}
         </div>
@@ -134,7 +134,7 @@
                                 </div>
                             {% endfor %}
                                         
-                            <button type="submit" class="submit-btn" style="width:100%; margin-top: 10px; background: linear-gradient(45deg, var(--accent-purple), var(--text-pink));">
+                            <button type="submit" class="submit-btn" style="width:100%; margin-top: 10px; background: var(--color-accent)">
                                     Confirm Menu for {{ current_date }}
                             </button>
                         </form>

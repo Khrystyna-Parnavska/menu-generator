@@ -14,9 +14,9 @@
 
 <div class="selection-container" style="max-width: 900px; margin: 0 auto; padding: 20px;">
     
-    <h2 style="text-align: center; color: var(--text-pink);">Create New Recipe</h2>
+    <h2 class="page-title">Create New Recipe</h2>
     
-    <form action="{{ url_for('recipes.add_recipe') }}" method="POST" class="meal-card" enctype="multipart/form-data" autocomplete="off" style="display: block; padding: 10px;">
+    <form action="{{ url_for('recipes.add_recipe') }}" method="POST" class="panel meal-card" enctype="multipart/form-data" autocomplete="off" style="display: block; padding: 10px;">
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px;">
             <div class="form-group">
@@ -101,14 +101,13 @@
             
         </div>
        
-        <h3 style="border-bottom: 2px solid var(--bright-purple); padding-bottom: 10px; color: var(--text-pink); text-align: center;">Ingredients</h3>
+        <h3 class="section-title">Ingredients</h3>
 
         <div id="ingredient-list" style="margin-top: 15px;">
-            <small class="ing-hint" style="display: block; font-size: 0.8em; margin-bottom: 20px; color: #bbb;">
+            <small class="hint ing-hint" style="display: block; font-size: 0.8em; margin-bottom: 20px;">
                 💡 Tip: Start typing to see suggestions. Double-click to browse all existing ingredients.
             </small>
-           <div class="ingredient-row" style="display: flex; gap: 10px; margin-bottom: 15px; align-items: stretch; justify-content: flex-start; flex-wrap: wrap; padding: 10px; 
-                        background: var(--ing-row-bg); width: 100%; border-radius: 8px; box-sizing: border-box;">
+           <div class="ingredient-row" style="display: flex; gap: 10px; margin-bottom: 15px; align-items: stretch; justify-content: flex-start; flex-wrap: wrap; padding: 10px; width: 100%; border-radius: 8px; box-sizing: border-box;">
                     <div style="flex: 2; min-width: 200px; display: flex; flex-direction: column; position: relative;">
                         <input type="text" name="ing_name[]" list="existing-ingredients" 
                             placeholder=" Search or type ingredient..." 
@@ -116,13 +115,10 @@
                             oninput="validateIngredient(this)" required>
                         
                         <button type="button" class="add-to-db-btn" onclick="openIngredientModal(this)" 
-                                style="display:none; position:absolute; right:8px; top:7px; 
-                                    background:var(--text-pink); color:white; border:none; 
-                                    border-radius: 50px; font-size: 11px; font-weight: bold; 
-                                    padding: 6px 14px; cursor:pointer; z-index: 10;">
+                                style="display:none; position:absolute; right:8px; top:7px; border:none; border-radius: 50px; font-size: 11px; font-weight: bold; padding: 6px 14px; cursor:pointer; z-index: 10;">
                             + Add to DB
                         </button>
-                        <small class="new-ing-warning" style="display: none; color: #ff4d4d; font-size: 0.8em; margin-top: 5px; text-align: center;">⚠️ New ingredient</small>
+                        <small class="new-ing-warning" style="display: none; font-size: 0.8em; margin-top: 5px; text-align: center;">⚠️ New ingredient</small>
                     </div>
 
                     <div style="display: flex; gap: 10px; flex: 1; min-width: 150px;">
@@ -138,19 +134,17 @@
                     <div style="display: flex; gap: 10px; flex: 1; min-width: 150px;">
                         <input type="text" name="ing_prep_notes[]" placeholder="Slicing/Preparation Notes" class="custom-input" style="flex: 1.5; min-width: 100px;">
 
-                        <button type="button" onclick="deleteIngredient(this)" class="action-btn" 
-                                style="flex: 0 0 44px; background: #ff4d4d; border: none; cursor: pointer; 
-                                    display: flex; align-items: center; justify-content: center; 
-                                    height: 44px; width: 44px; border-radius: 8px; margin: 0;">
+                        <button type="button" onclick="deleteIngredient(this)" class="btn-danger action-btn" 
+                                style="flex: 0 0 44px; cursor: pointer; display: flex; align-items: center; justify-content: center; height: 44px; width: 44px; border-radius: 8px; margin: 0;">
                             ✕
                         </button>
                     </div>
             </div>
         </div>
 
-        <button type="button" onclick="addIngredient()" class="action-btn" style="margin-bottom: 30px; background: var(--accent-purple);">+ Add Another Ingredient</button>
+        <button type="button" onclick="addIngredient()" class="btn-outline action-btn" style="margin-bottom: 30px;">+ Add Another Ingredient</button>
 
-        <h3 style="border-bottom: 2px solid var(--bright-purple); padding-bottom: 10px; color: var(--text-pink); text-align: center;">Instructions</h3>
+        <h3 class="section-title">Instructions</h3>
         <div class="form-group">
             <textarea 
                 name="instructions" 
@@ -164,10 +158,10 @@
     </form>
 </div>
 
-<div id="ingredientModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:9999; align-items:center; justify-content:center; padding: 10px;">
-    <div style="background:var(--bg-medium); padding:20px; border-radius:15px; border:2px solid var(--accent-purple); width:100%; max-width:700px; max-height: 95vh; overflow-y: auto;">
+<div class="modal-overlay" id="ingredientModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:9999; align-items:center; justify-content:center; padding: 10px;">
+    <div class="modal-box" style="padding:20px; width:100%; max-width:700px; max-height: 95vh; overflow-y: auto;">
         
-        <h3 style="color:white; margin-top:0; text-align: center;">Register Ingredient</h3>
+        <h3 class="page-title" style="margin-top:0;">Register Ingredient</h3>
         
         <div class="form-group">
             <label class="custom-label" style="text-align: center; display: block; margin-bottom: 5px;">Ingredient Name</label>
@@ -205,7 +199,7 @@
 
         <div style="display:flex; flex-wrap: wrap; gap:10px; margin-top: 25px;">
             <button type="button" onclick="saveNewIngredient()" class="submit-btn" style="flex:1; min-width: 140px;">Save Ingredient</button>
-            <button type="button" onclick="closeModal()" class="submit-btn" style="flex:1; min-width: 140px; background:#666;">Cancel</button>
+            <button type="button" onclick="closeModal()" class="btn-secondary submit-btn" style="flex:1; min-width: 140px;">Cancel</button>
         </div>
     </div>
 </div>
@@ -229,10 +223,10 @@ document.addEventListener('input', function (e) {
         
         if (input.value && !options.includes(input.value)) {
             // It's a brand new ingredient
-            input.style.borderBottom = "2px solid var(--text-pink)"; // Highlighting "New"
+            input.style.borderBottom = "2px solid var(--color-warn)"; // Highlighting "New"
         } else {
             // It matches the database
-            input.style.borderBottom = "2px solid #4CAF50"; // Highlighting "Found"
+            input.style.borderBottom = "2px solid var(--color-main)"; // Highlighting "Found"
         }
     }
 });
