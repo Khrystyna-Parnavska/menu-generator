@@ -1,13 +1,13 @@
-from flask import Blueprint, flash, render_template, redirect, url_for, request, current_app, session, jsonify
+from flask import Blueprint, flash, render_template, redirect, url_for, request, session, jsonify
 from flask_login import current_user, login_required
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from menu_generator.database.tables import meal_model, menu_model, menu_meals_model, recipe_model, shopping_list_model, shopping_list_items_model, users_model
-from menu_generator.services.menu_utils import clean_menu_draft, fetch_menu_by_date, generate_menu, generate_meal, validate_menu_id, fetch_meals_for_existing_menu
+from menu_generator.services.menu_utils import fetch_menu_by_date, generate_menu, generate_meal, validate_menu_id, fetch_meals_for_existing_menu
 from menu_generator.services.permissions import get_owned_menu
-from menu_generator.services.time_utils import hh_mm_ss_to_hh_mm
+from menu_generator.services.time_utils import hh_mm_ss_to_hh_mm, get_users_time_request
 
 
 
@@ -96,7 +96,8 @@ def init_plan():
                                                 """, (current_user.id, current_date))
         if draft_existing:
             error_message = f"A menu for {current_date} already exists. Please choose a different date range or edit the existing menu."
-            return render_template('menu.html', error=error_message, all_meals=meals_from_db)
+            flash(error_message, 'error')
+            continue
 
         menu_current_date = fetch_menu_by_date(current_user.id, current_date, menu_model)
         if menu_current_date:
@@ -107,7 +108,9 @@ def init_plan():
 
             if menu_id and menu_if_submitted:
                 error_message = f"A menu for {current_date} already exists and has been submitted. You cannot create a new one."
-                return render_template('menu.html', error=error_message, all_meals=meals_from_db)
+                flash(error_message, 'error')
+                continue
+                # return render_template('menu.html', error=error_message, all_meals=meals_from_db)
 
         else:
             # 2. Create a new menu and get its ID
@@ -302,7 +305,6 @@ def delete_all_drafts():
 @login_required
 def update_menu_item():
     user_id = current_user.id
-    # TODO fix meal_id/meal_index bug.
     recipe_id = request.form.get('recipe_id')
     menu_id = request.form.get('menu_id')
     meal_id = request.form.get('meal_id')
@@ -318,16 +320,18 @@ def update_menu_item():
 def history():
     start_date = request.form.get('start_date', '')
     end_date = request.form.get('end_date', '')
+    user_id = current_user.id
     date_clause = ''
     meals_clause = ''
     params = (current_user.id,)
+    users_current_date = get_users_time_request(user_id, request).date()
 
     if start_date and end_date:
-        meals_clause = " AND m.menu_date BETWEEN %s AND %s"
-        date_clause = " AND menu_date BETWEEN %s AND %s"
+        meals_clause = "AND m.menu_date BETWEEN %s AND %s"
+        date_clause = "AND menu_date BETWEEN %s AND %s"
         params = (current_user.id, start_date, end_date)
 
-    history_query = f"""SELECT id, date(created_at) as `created at`, menu_date as `menu date` FROM Menus WHERE user_id = %s{date_clause} ORDER BY id DESC;"""
+    history_query = f"""SELECT id, date(created_at) as `created at`, menu_date FROM Menus WHERE user_id = %s {date_clause} AND deleted_at IS NULL AND submitted_at IS NOT NULL ORDER BY id DESC;"""
     meals_query = f"""
         SELECT mm.menu_id,
                mm.meal_id,
@@ -340,19 +344,22 @@ def history():
         JOIN Menus m ON mm.menu_id = m.id
         JOIN Recipes r ON mm.recipe_id = r.id
         JOIN Meals ms ON mm.meal_id = ms.id
-        WHERE m.user_id = %s{meals_clause} AND mm.deleted_at IS NULL AND m.deleted_at IS NULL
+        WHERE m.user_id = %s {meals_clause} AND mm.deleted_at IS NULL AND m.deleted_at IS NULL AND m.submitted_at IS NOT NULL
         ORDER BY m.created_at DESC, mm.meal_time ASC;
         """
     history = recipe_model.run_fetch(history_query, params)
     meals = recipe_model.run_fetch(meals_query, params)
     if history:
         for entry in history:
-            entry['date'] = entry['menu date'].strftime("%B %d, %Y")
+            entry['date'] = entry['menu_date'].strftime("%B %d, %Y")
             entry['meals'] = [meal for meal in meals if meal['menu_id'] == entry['id']]
+        for meal in meals:
+            meal['meal_time'] = hh_mm_ss_to_hh_mm(meal['meal_time'])
     else:
         history = []
 
-    return render_template('history.html', history=history)
+    return render_template('history.html', history=history, date_now=users_current_date, start_date=start_date, end_date=end_date)
+
 
 @bp.route('/get_calendar_link/<int:meal_id>/<int:menu_id>')
 def get_calendar_link(meal_id, menu_id):

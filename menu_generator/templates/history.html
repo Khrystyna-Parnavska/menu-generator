@@ -11,55 +11,59 @@
     <form action="{{ url_for('menus.history') }}" method="POST" class="history_date_filter">
         <div style="display: flex; flex-direction: row; gap: 5px; width: 100%;">
             <div style="flex: 1.5;">
-                    <label class="custom-label" style="font-size: 14px; display: block; margin-bottom: 8px;">From</label>
-                    <input type="date" name="start_date" id="start_date" onclick="this.showPicker()" class="custom-input" required 
-                        style="width: 100%; height: 45px; color-scheme: dark; font-size: 13px;"> 
-                </div>
+                <label class="custom-label" style="font-size: 14px; display: block; margin-bottom: 8px;">From</label>
+                <input type="date" name="start_date" id="start_date" value="{{ start_date if start_date else history[-1].menu_date }}"
+                    onclick="this.showPicker()" class="custom-input" required
+                    style="width: 100%; height: 45px; color-scheme: dark; font-size: 13px;">
+            </div>
 
             <div style="flex: 1.5;">
-                    <label class="custom-label" style="font-size: 14px; display: block; margin-bottom: 8px;">To</label>
-                    <input type="date" name="end_date" id="end_date" onclick="this.showPicker()" class="custom-input" required 
-                        style="width: 100%; height: 45px; color-scheme: dark; font-size: 13px;"> 
-                </div>
+                <label class="custom-label" style="font-size: 14px; display: block; margin-bottom: 8px;">To</label>
+                <input type="date" name="end_date" id="end_date" value="{{ end_date if end_date else history[0].menu_date }}"
+                    onclick="this.showPicker()" class="custom-input" required
+                    style="width: 100%; height: 45px; color-scheme: dark; font-size: 13px;">
+            </div>
         </div>
         <button type="submit" class="submit-btn" style="height: 45px; align-self: flex-end;">Filter</button>
     </form>
     {% if history %}
             {% for day in history %}
-            <div class="history-section" style="margin-bottom: clamp(10px, 5vw, 40px);">
-                <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 15px; border-bottom: 2px solid var(--accent-purple); padding-bottom: 10px;">
+            <details class="history-section" style="margin-bottom: 15px;">
+                <summary class="history-summary">
                     <span style="font-size: 1.4em; font-weight: bold; color: white;">{{ day.date }}</span>
                     <span class="time-badge" style="font-size: 0.8em; padding: 5px 15px;">{{ day.total_calories if day.total_calories else 'Full Day' }}</span>
-                </div>
+                    <span class="chevron">▾</span>
+                </summary>
+                <div class="history-section" style="margin-bottom: clamp(10px, 5vw, 40px);">
+                    {% for meal in day.meals %}
+                    <div class="menu-row-card" style="margin-bottom: 10px; min-height: auto; background: rgba(255,255,255,0.05); border: 1px solid var(--accent-purple); border-radius: 10px; padding: 15px; display: flex; align-items: center; gap: 15px;">
+                        <div class="menu-time-container" style="width: 80px;">
+                            <div class="time-badge" style="background: var(--accent-purple);">
+                                {{ meal.meal_time }}
+                            </div>
+                        </div>
 
-                {% for meal in day.meals %}
-                <div class="menu-row-card" style="margin-bottom: 10px; min-height: auto; background: rgba(255,255,255,0.05); border: 1px solid var(--accent-purple); border-radius: 10px; padding: 15px; display: flex; align-items: center; gap: 15px;">
-                    <div class="menu-time-container" style="width: 80px;">
-                        <div class="time-badge" style="background: var(--accent-purple);">
-                            {{ meal.meal_time }}
+                        <div class="menu-info">
+                            <span style="color: var(--text-pink); font-size: 0.75em; font-weight: bold; text-transform: uppercase;">
+                                {{ meal.meal_type }}
+                            </span>
+                            <strong style="font-size: 1.1em;">{{ meal.recipe_name }}</strong>
+                        </div>
+
+                        <div style="flex-shrink: 0;">
+                            <a href="{{ url_for('recipes.recipe_details', recipe_id=meal.recipe_id, menu_id=day.id) }}" 
+                            class="action-btn" 
+                            style="text-decoration: none; padding: 8px 15px;">
+                            View Recipe
+                            </a>
                         </div>
                     </div>
-
-                    <div class="menu-info">
-                        <span style="color: var(--text-pink); font-size: 0.75em; font-weight: bold; text-transform: uppercase;">
-                            {{ meal.meal_type }}
-                        </span>
-                        <strong style="font-size: 1.1em;">{{ meal.recipe_name }}</strong>
-                    </div>
-
-                    <div style="flex-shrink: 0;">
-                        <a href="{{ url_for('recipes.recipe_details', recipe_id=meal.recipe_id, menu_id=day.id) }}" 
-                        class="action-btn" 
-                        style="text-decoration: none; padding: 8px 15px;">
-                        View Recipe
-                        </a>
-                    </div>
+                    {% endfor %}
+                    <form action="{{ url_for('shopping_lists.shopping_list', menu_id=day.id) }}" method="GET">
+                        <button class="submit-btn" style="width: 100%; margin-top: 10px;">Generate Shopping List</button>
+                    </form>
                 </div>
-                {% endfor %}
-                <form action="{{ url_for('shopping_lists.shopping_list', menu_id=day.id) }}" method="GET">
-                    <button class="submit-btn" style="width: 100%; margin-top: 10px;">Generate Shopping List</button>
-                </form>
-            </div>
+            </details>
             {% endfor %}
     {% else %}
         <div class="meal-card" style="text-align: center; justify-content: center;">

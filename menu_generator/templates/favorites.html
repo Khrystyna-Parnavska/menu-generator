@@ -26,20 +26,22 @@
                 </div>
 
                 <div class="action-footer">
-                    <a href="{{ url_for('recfipes.recipe_details', recipe_id=recipe.id)}}" 
+                    <a href="{{ url_for('recipes.recipe_details', recipe_id=recipe.id)}}" 
                     class="card-btn view-btn">
                     View Details
                     </a>
                 
-                    <form action="{{ url_for('recipes.remove_favorite' if recipe.id in favorite_ids else 'add_favorite', recipe_id=recipe.id) }}" method="POST">
+                    <form action="{{ url_for('recipes.remove_favorite' if recipe.id in favorite_ids else 'recipes.add_favorite', recipe_id=recipe.id) }}" method="POST">
                         <button type="submit" class="card-btn favorite-btn {{ 'is-favorite' if recipe.id in favorite_ids else '' }}">
                             {{ "Remove Favorite" if recipe.id in favorite_ids else "Add Favorite" }}
                         </button>
                     </form>
-                    <form action="{{ url_for('recipes.delete_recipe', recipe_id=recipe.id) }}" method="POST">
-                        <input type="hidden" name="from_favorites" value="1">
-                        <button type="submit" class="submit-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Delete Recipe</button>
-                    </form>
+                    {% if is_owner%}
+                        <form action="{{ url_for('recipes.delete_recipe', recipe_id=recipe.id) }}" method="POST">
+                            <input type="hidden" name="from_favorites" value="1">
+                            <button type="submit" class="submit-btn" style="width: 100%; padding: 12px; background-color: transparent; color: white; border: 1px solid var(--text-pink);">Delete Recipe</button>
+                        </form>
+                    {% endif %}
                 </div>
             </div>
         {% endfor %}

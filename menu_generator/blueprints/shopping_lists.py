@@ -293,7 +293,7 @@ def merge_menus_to_shopping_list():
     for menu_id in selected_ids:
         get_owned_menu(menu_id, user_id)
 
-    user_now =  get_users_time_request(user_id, request.form)
+    user_now =  get_users_time_request(user_id, request)
 
     date_range = []
     if not selected_ids:
@@ -355,7 +355,7 @@ def delete_shopping_list(shop_list_id):
 @login_required
 def manage_shopping_lists():
     user_id = current_user.id
-    user_now = get_users_time_request(user_id, request.form)
+    user_now = get_users_time_request(user_id, request)
     shopping_lists = shopping_list_model.run_fetch("SELECT *, DATE(created_at) as date_created FROM Shopping_list WHERE user_id = %s AND deleted_at IS NULL ORDER BY date_created DESC", 
                                                    (current_user.id,))
     if isinstance(shopping_lists, list):
@@ -431,7 +431,7 @@ def create_share_link(list_id):
     recipe_model.run_insert(
         "INSERT INTO Shopping_list_invites (shopping_list_id, token, created_by, expires_at) VALUES (%s, %s, %s, %s)",
         (list_id, token, user_id, expires_at))
-    share_url = url_for('join_shopping_list', token=token, _external=True)
+    share_url = url_for('shopping_lists.join_shopping_list', token=token, _external=True)
     return jsonify({"share_url": share_url})
 
 
@@ -481,12 +481,12 @@ def join_shopping_list(token):
 
     if invite['created_by'] == current_user.id:
         flash("Can't join your own list", "error")
-        return render_template('manage_shopping_lists.html')
+        return redirect(url_for('shopping_lists.manage_shopping_lists'))
     
     is_member = check_list_is_shared_with_user(shopping_list_model, invite['shopping_list_id'], current_user.id)
     if is_member:
         flash("Already a member", "error")
-        return render_template('manage_shopping_lists.html')
+        return redirect(url_for('shopping_lists.manage_shopping_lists'))
         
     return redirect(url_for('shopping_lists.shopping_list', shop_list_id=invite['shopping_list_id'], invite_id=invite['id']))
 

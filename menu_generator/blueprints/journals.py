@@ -6,11 +6,12 @@ from menu_generator.database.tables import recipe_model, \
                             menu_model, \
                             meal_model, \
                             menu_meals_model, \
-                            journal_model , \
-                            users_model
+                            journal_model
+
 
 from menu_generator.services.time_utils import local_time_to_utc_range_now, utc_to_local_time
 from menu_generator.services.emails import send_email
+from menu_generator.services.permissions import accessible_journal
 
 
 bp = Blueprint('journals', __name__)
@@ -20,6 +21,7 @@ bp = Blueprint('journals', __name__)
 def journal():
     # TODO desplay time and date as local for user
     meals_from_db = meal_model.select_all()
+    user_id = current_user.id
     query_history = """
         SELECT 
             j.*, 
@@ -38,7 +40,7 @@ def journal():
         ORDER BY j.created_at DESC
         LIMIT 20
     """
-    history = journal_model.run_fetch(query_history, (current_user.id,))
+    history = journal_model.run_fetch(query_history, (user_id,))
     
     # Ensure 'Other' is available for the dropdown
     if meals_from_db is not None:
@@ -57,6 +59,7 @@ def journal():
 
     if journal_entries:
         for entry in journal_entries:
+            accessible_journal(entry['id'], user_id)
             entry['date'] = entry['created_at'].strftime("%B %d, %Y")
     return render_template('journal.html', journal_entries=journal_entries, meals=meals_from_db, all_recipes=all_recipes, history=history)
 
@@ -65,6 +68,8 @@ def journal():
 @login_required
 def update_journal(journal_id):
     try:
+        user_id = current_user.id
+        accessible_journal(journal_id, user_id)
         # 1. Capture and cast form data
         # We cast to int to ensure database compatibility for the BOOLEAN/TINYINT field
         meal_as_planned = int(request.form.get('meal_as_planned', 1))
@@ -87,7 +92,7 @@ def update_journal(journal_id):
                 submitted_at = CURRENT_TIMESTAMP 
             WHERE id = %s AND user_id = %s
         """
-        journal_model.run_write(query, (meal_as_planned, meal_fact, mood, thoughts, journal_id, current_user.id))
+        journal_model.run_write(query, (meal_as_planned, meal_fact, mood, thoughts, journal_id, user_id))
 
         flash('Reflection saved!', 'success')
     except Exception as e:

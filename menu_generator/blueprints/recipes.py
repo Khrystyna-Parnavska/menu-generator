@@ -19,6 +19,7 @@ from menu_generator.database.tables import country_model,\
                             users_model, \
                             languages_model
 from menu_generator.services.utils import fetch_favorites, group_ingredient_categories, fetch_user_language
+from menu_generator.services.permissions import get_accessible_recipe
 from menu_generator.services.menu_utils import match_meal_to_recipe
 from menu_generator.services.time_utils import hh_mm_ss_to_hh_mm
 from menu_generator.extensions import UPLOAD_FOLDER
@@ -30,8 +31,7 @@ meals_from_db = meal_model.select_all()
 
 def fetch_data_for_recipe_page_render()->dict:
     user_lang = fetch_user_language(current_user.id, users_model, languages_model)
-    all_ingredients = ingredients_model.run_fetch(f"""SELECT id, 
-                                                                COALESCE({user_lang}, name)
+    all_ingredients = ingredients_model.run_fetch(f"""SELECT COALESCE({user_lang}, name) AS name
                                                             FROM Ingredients 
                                                             WHERE deleted_at IS NULL 
                                                             ORDER BY name ASC""")
@@ -50,7 +50,8 @@ def fetch_data_for_recipe_page_render()->dict:
                'countries': countries,
                'units': units,
                'user_source_id': user_source_id,
-               'none_country_id': none_country_id
+               'none_country_id': none_country_id,
+               'meals': meals_from_db
                }
     return results
 
@@ -72,8 +73,9 @@ def fetch_recipe_form_and_update_db(operation_type:str,
     operation_type: 'INSERT' or 'UPDATE' - whether we're adding a new recipe or
     updating an existing one
     '''
+    get_accessible_recipe(recipe_id, current_user.id, owner_only=True)
 
-    # 1. Get main recipe data
+    # Get main recipe data
     name = str(request.form.get('name')).strip().title()
     meal_ids = request.form.getlist('meal_ids')
 
@@ -95,18 +97,17 @@ def fetch_recipe_form_and_update_db(operation_type:str,
     file = request.files.get('thumb_file')
     thumb_url = request.form.get('thumb_url')
 
-    final_thumb_path = thumb_url # Default to the URL
+    final_thumb_path = thumb_url
 
-    # 2. If a file exists and has a filename, save it
+    # If a file exists and has a filename, save thumb
     if file and file.filename != '':
         filename = secure_filename(file.filename)
-        # Ensure the directory exists
         os.makedirs(current_app.config['UPLOAD_FOLDER'], exist_ok=True)
 
         file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
         file.save(file_path)
 
-        # This is the path you will store in your Database
+    
         final_thumb_path = f"/{UPLOAD_FOLDER}/{filename}"
 
     if not n_portions:
@@ -116,7 +117,7 @@ def fetch_recipe_form_and_update_db(operation_type:str,
 
     if operation_type == 'UPDATE':
         new_recipe_id = recipe_id
-        # FIX 3: Removed meal_id from here because you use flags now
+
         recipe_query = """
             UPDATE Recipes
             SET name=%s, country_id=%s, category_id=%s, n_portions=%s,
@@ -128,7 +129,7 @@ def fetch_recipe_form_and_update_db(operation_type:str,
                                prep_time, cooking_time, instructions, country_name,
                                final_thumb_path, source_id, new_recipe_id))
 
-        # FIX 2: Reset all meal flags to 0 before applying new ones
+        # Reset all meal flags to 0 before applying new ones
         meal_cols = [c for c in recipe_model.columns if c.startswith('if_')]
         for col in meal_cols:
             recipe_model.run_write(f"UPDATE Recipes SET {col} = 0 WHERE id = %s", (new_recipe_id,))
@@ -148,7 +149,7 @@ def fetch_recipe_form_and_update_db(operation_type:str,
     else:
         raise ValueError("Invalid operation type. Must be 'INSERT' or 'UPDATE'.")
 
-    # 3. Insert flags for meal types in the Recipes table
+    # Insert flags for meal types in the Recipes table
     for meal_id in meal_ids:
         col = match_meal_to_recipe(meal_model, int(meal_id), recipe_model.columns)
         if col:
@@ -200,13 +201,7 @@ def manual_search(meal_id=None, menu_id=None):
         session['manual_search'] = {'meal_id': meal_id, 'menu_id': menu_id}
 
     favs = request.args.get('show_favorites')
-    favorite_ids = []
-    if favs == '1':
-        if not current_user.is_authenticated:
-            flash("Log in to see your favorite recipes.", "info")
-            return redirect(url_for('recipes.manual_search'))
-        else:
-            favorite_ids = fetch_favorites(current_user.id, favorites_recipes_model, return_ids_only=True)
+    favorite_ids = fetch_favorites(current_user.id, favorites_recipes_model, return_ids_only=True)
 
     search_query = request.args.get('search', '')
     category_id = request.args.get('category')
@@ -233,6 +228,9 @@ def manual_search(meal_id=None, menu_id=None):
         params.append(category_id)
 
     if favs == '1' :
+        if not current_user.is_authenticated:
+                    flash("Log in to see your favorite recipes.", "info")
+                    return redirect(url_for('recipes.manual_search'))
         if favorite_ids:
             placeholders = ', '.join(['%s'] * len(favorite_ids))
             query += f" AND id IN ({placeholders})"
@@ -255,6 +253,7 @@ def manual_search(meal_id=None, menu_id=None):
 @bp.route('/select-recipe/<int:meal_index>/<int:recipe_id>/<int:menu_id>', methods=['POST'])
 @login_required
 def select_recipe(meal_index, recipe_id, menu_id):
+    get_accessible_recipe(recipe_id, current_user.id)
     draft_menu = menu_meals_model.run_fetch("SELECT * FROM Menu_meals WHERE menu_id = %s AND meal_id = %s ORDER BY meal_id ASC", (menu_id, meal_index + 1))
     if draft_menu:
         draft_menu = draft_menu[0]  # Get the single meal entry for this meal_index
@@ -282,6 +281,7 @@ def select_recipe(meal_index, recipe_id, menu_id):
 @bp.route('/recipe/<int:recipe_id>/<int:menu_id>', methods=['GET', 'POST'])
 @login_required
 def recipe_details(recipe_id, menu_id=None):
+    get_accessible_recipe(recipe_id, current_user.id)
     user_lang = fetch_user_language(current_user.id, users_model, languages_model)
     favorite_ids = fetch_favorites(current_user.id, favorites_recipes_model, return_ids_only=True)
     recipe = recipe_model.run_fetch("SELECT * FROM Recipes WHERE id = %s", (recipe_id,))
@@ -359,6 +359,7 @@ def add_recipe():
 @bp.route('/edit-recipe/<int:recipe_id>', methods=['GET'])
 @login_required
 def edit_recipe(recipe_id):
+    get_accessible_recipe(recipe_id, current_user.id, owner_only=True)
     user_lang = fetch_user_language(current_user.id, users_model, languages_model)
     recipe = recipe_model.select_by_id(recipe_id)
     if recipe:
@@ -380,7 +381,7 @@ def edit_recipe(recipe_id):
                 is_match = True
                 break
         meal_['checked'] = is_match
-    # TODO FINISH
+
     recipe_ingredients = recipe_ingredients_model.run_fetch(f"""
         SELECT ri.*, 
                 COALESCE(i.{user_lang}, i.name) as name
@@ -403,6 +404,7 @@ def edit_recipe(recipe_id):
     recipe_d['cook_mins'] = cook_split[1]
 
     data = fetch_data_for_recipe_page_render()
+    data['recipe_ingredients'] = recipe_ingredients
 
     response = make_response(render_template('edit_recipe.html',
                            recipe=recipe,
@@ -438,6 +440,7 @@ def save_changes(recipe_id):
 def delete_recipe(recipe_id):
     try:
         user_id = current_user.id
+        get_accessible_recipe(recipe_id, user_id, owner_only=True)
         from_favorites = request.form.get('from_favorites') == '1'
         # First, remove from favorites if it exists there to avoid orphaned records
         if_favorite = favorites_recipes_model.run_fetch("SELECT id FROM User_favorite_recipes WHERE recipe_id = %s AND user_id = %s", (recipe_id, current_user.id))
@@ -449,6 +452,8 @@ def delete_recipe(recipe_id):
         ri_param = {'recipe_id' : recipe_id}
         recipe_ingredients_model.update_with_where(data, where_params=ri_param)
         ri_param['created_by_user_id'] = user_id
+        del ri_param['recipe_id']
+        ri_param['id'] = recipe_id
         recipe_model.update_with_where(data, where_params=ri_param)
         flash('Recipe deleted successfully!', 'success')
         if from_favorites:
@@ -466,14 +471,25 @@ def delete_recipe(recipe_id):
 @bp.route('/favorites')
 @login_required
 def favorites():
+
     favorites = fetch_favorites(current_user.id, favorites_recipes_model)
-    return render_template('favorites.html', favorites=favorites, menu_id=0)
+    favorite_ids = [row['id'] for row in favorites if favorites]
+    for row in favorites:
+        if row['created_by_user_id'] == current_user.id:
+            row['is_owner'] = True
+    return render_template('favorites.html', favorites=favorites, favorite_ids=favorite_ids, menu_id=0)
 
 
 @bp.route('/add-favorite/<int:recipe_id>', methods=['POST'])
 @login_required
 def add_favorite(recipe_id):
-    # In a real app, you would check if the user is logged in and get their user_id
+    get_accessible_recipe(recipe_id, current_user.id)
+    clause = "deleted_at IS NULL"
+    exists = favorites_recipes_model.select_columns_with_where(cols=['id',], 
+                                                               where_params={'recipe_id': recipe_id, 'user_id':current_user.id},
+                                                               where_clause=clause)
+    if exists:
+        return redirect(request.referrer or url_for('recipes.manual_search', meal_index=-1))
 
     # Insert into User_favorite_recipes table
     query = """

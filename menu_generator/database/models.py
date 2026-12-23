@@ -12,20 +12,26 @@ class BaseModel:
 
     @property
     def columns(self) -> list[str]:
-        try:
-            if self._columns is None:
-                rows = self.run_fetch(
-                        """SELECT COLUMN_NAME AS Field
-                        FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s
-                        ORDER BY ORDINAL_POSITION""",
-                        (self.table_name,),
-                    )
-        except Exception as e:
-            print(f"Error fetching columns for {self.table_name}: {e}")
+        db = create_connection()
+        if db:
+            cursor = db.cursor(dictionary=True)
+            try:
+                # We use a direct cursor here to keep the logic contained
+                cursor.execute(f"DESCRIBE {self.table_name}")
+                results = cursor.fetchall()
+                results = [row['Field'] for row in results if isinstance(row, dict)]
+                        
+            except Exception as ex:
+                print(f"Error while fetching column names for {self.table_name}: {ex}")
+                # Table might not exist yet during the very first run of setup_db.py
+                results = []
+            finally:
+                cursor.close()
+                db.close()
+                self._columns = results
+                return results
+        else:
             raise
-        self._columns = [row['Field'] for row in rows]
-        return self._columns
 
     def _extract_query_params(self, params: dict[str, Any]) -> tuple[str, tuple[Any, ...]]:
         """Generates SQL parameter placeholders and values from a dictionary.
@@ -154,24 +160,7 @@ class BaseModel:
 
     def fetch_column_names(self) -> list[str,] | list| None:
         """Fetch table column names from db once and close connection immediately."""
-        db = create_connection()
-        if db:
-            cursor = db.cursor(dictionary=True)
-            try:
-                # We use a direct cursor here to keep the logic contained
-                cursor.execute(f"DESCRIBE {self.table_name}")
-                results = cursor.fetchall()
-                results = [row['Field'] for row in results if isinstance(row, dict)]
-                
-            except Exception as ex:
-                print(f"Error while fetching column names for {self.table_name}: {ex}")
-                # Table might not exist yet during the very first run of setup_db.py
-                results = []
-            finally:
-                cursor.close()
-                db.close()
-            self._columns = results
-            return results
+        pass
         
     def _execute(self, query: str, params: tuple = ()):
         """Run a non-SELECT statement, commit, return (lastrowid, rowcount)."""
@@ -265,8 +254,10 @@ class BaseModel:
         Returns:
             The id of the inserted row returned by the database query.
         """
-        if list(data.keys()) != self.columns[1:] and not fast: 
-            raise ValueError(f"Data keys {list(data.keys())} do not match model columns {self.columns[1:]}")
+        table_columns = self.columns
+        table_cols_without_id = table_columns[1:] if table_columns else []
+        if list(data.keys()) != table_cols_without_id and not fast: 
+            raise ValueError(f"Data keys {list(data.keys())} do not match model columns {table_cols_without_id}")
             
         columns = ', '.join(data.keys())
         placeholders, values = self._extract_query_params(data)
@@ -402,7 +393,7 @@ class BaseModel:
             A list of row dictionaries returned by ``self.run_fetch``, or ``None``
             if the table has no columns.
         """
-        existing_columns = self.fetch_column_names()
+        existing_columns = self.columns
         table_name = self.table_name
         if not existing_columns:
             return None

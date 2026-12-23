@@ -7,6 +7,12 @@
 {% block body %}
 <div class="selection-container" style="padding: 20px;">
     <h2 style="text-align: center; color: var(--text-pink);">Pick a Recipe</h2>
+    
+    {% if menu_id %}
+    <div style="text-align: center; margin-top: 30px; margin-bottom: 30px;">
+        <a href="{{ url_for('menus.menu') }}" style="color: var(--text-pink);">Back to Menu</a>
+    </div>
+    {% endif %}
 
     <form class="manual-search-form" method="GET" style="display: flex; gap: 10px; margin-bottom: 30px; justify-content: center;">
         <input type="hidden" name="meal_index" value="{{ meal_index }}">
@@ -73,6 +79,7 @@
                         </form>
                     {% endif %}
                     {% if meal_id and menu_id %}
+                        <p>{{ meal_id }}</p>
                         <form action="{{ url_for('menus.update_menu_item') }}" method="POST">
                             <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
                             <input type="hidden" name="menu_id" value="{{ menu_id }}">
@@ -85,8 +92,10 @@
         {% endfor %}
     </div> 
     
+    {% if menu_id %}
     <div style="text-align: center; margin-top: 30px;">
         <a href="{{ url_for('menus.menu') }}" style="color: var(--text-pink);">Back to Menu</a>
     </div>
+    {% endif %}
 </div>
 {% endblock %}

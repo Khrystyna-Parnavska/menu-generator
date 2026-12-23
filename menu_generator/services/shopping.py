@@ -8,6 +8,8 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
     ingredient_densities: Optional dict mapping ingredient_id to a specific density
     """
 
+    SHOPPING_BUFFER = 1.10
+
     unit_rows = units_model.run_fetch("SELECT name, category, factor FROM Units")
     unit_metadata = {row['name'].lower().strip(): {'category': row['category'], 'factor': float(row['factor'])} for row in unit_rows}
     
@@ -26,7 +28,7 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
                 'total_base_volume': 0.0,  # Milliliters
                 'counts': {},
                 'as_required': set(),               # 'pcs', 'clove', etc.
-                'category_id': cat_id      # Preserve category for UI grouping
+                'category_id': cat_id,   # Preserve category for UI grouping
             }
 
         # Look up unit details from units.csv
@@ -54,7 +56,7 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
     for ing_id, data in consolidated.items():
         # Get density: uses specific DB density, otherwise defaults to 1.0
         # Defaulting to 1.0 for volume-to-mass is a safe overestimate for dry goods.
-        density = float(ingredient_densities.get(ing_id, 1.0))
+        density = float(ingredient_densities.get(ing_id, SHOPPING_BUFFER))
         
         # Merge Volume into Mass: mass = volume * density
         total_grams = data['total_base_mass'] + (data['total_base_volume'] * density)
@@ -64,14 +66,14 @@ def consolidate_by_ingredient(rows, units_model, ingredient_densities=None):
             if total_grams >= 1000:
                 final_shopping_list.append({
                     'ingredient_id': ing_id,
-                    'measure': round(total_grams / 1000, 2),
+                    'measure': round(total_grams / 1000, 1),
                     'units': 'kg',
                     'category_id': data['category_id']
                 })
             else:
                 final_shopping_list.append({
                     'ingredient_id': ing_id,
-                    'measure': round(total_grams, 1),
+                    'measure': round(total_grams),
                     'units': 'g',
                     'category_id': data['category_id']
                 })

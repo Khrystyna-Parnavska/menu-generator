@@ -1,5 +1,6 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timezone, date
+from flask import request
 from menu_generator.database.tables import users_model
 
 
@@ -11,6 +12,12 @@ def utc_to_local_time(utc_dt, user_timezone):
     if utc_dt.tzinfo is None:
         utc_dt = utc_dt.replace(tzinfo=timezone.utc) 
     return utc_dt.astimezone(ZoneInfo(user_timezone))
+
+
+def local_datetime(user_timezone):
+    user_tz = ZoneInfo(user_timezone)
+    now_local = datetime.now(user_tz)
+    return now_local
 
 
 def local_time_to_utc_range_now(user_timezone, return_now=False)->tuple:
@@ -46,11 +53,13 @@ def hh_mm_ss_to_hh_mm(time_db, default_time:str='00:00'):
     return time_formatted
 
 
-def get_users_time_request(user_id, form):
+def get_users_time_request(user_id, request):
     """Return the user's current local time.
-    Timezone priority: submitted form value -> timezone saved in DB -> UTC.
+    Timezone priority: request -> timezone saved in DB -> UTC.
     """
-    tz_name = form.get('user_timezone')
+
+    tz_name = request.cookies.get("tz")
+    print(f"tz name from form: {tz_name}")
 
     if not tz_name:
         user = users_model.select_by_id(user_id)
@@ -61,3 +70,10 @@ def get_users_time_request(user_id, form):
     except (ZoneInfoNotFoundError, ValueError):
         tz = ZoneInfo('UTC')
     return datetime.now(tz)
+
+
+def parse_date(value:str)->date|None:
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None

@@ -32,6 +32,7 @@ def api_add_ingredient():
 
     source_id = source_model.run_fetch("SELECT id FROM Data_sources WHERE name = %s", ('User_submitted',))
     source_id = source_id[0]['id'] if source_id else None
+    user_id = current_user.id
     user_language = fetch_user_language(current_user.id, users_model, languages_model)
     try:
         # Check if exists first
@@ -44,7 +45,8 @@ def api_add_ingredient():
         data = {user_language:name,
                 'source_id':source_id,
                 'description':description,
-                'density':density
+                'density':density,
+                'created_by_user_id': user_id
                 }
         new_ing_id=ingredients_model.insert(data)
 
