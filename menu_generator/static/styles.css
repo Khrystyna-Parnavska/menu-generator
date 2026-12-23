@@ -491,6 +491,25 @@ textarea.custom-input[readonly] {
 .comment-btn.has-comment svg {
     fill: currentColor;
 }
+.history-summary {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            cursor: pointer;
+            list-style: none;                      /* hides the default triangle (Firefox/Chrome) */
+            border-bottom: 2px solid var(--accent-purple);
+            padding-bottom: 10px;
+        }
+        .history-summary::-webkit-details-marker { display: none; }  /* same, for Safari */
+
+        details[open] > .history-summary { margin-bottom: 15px; }
+
+        .chevron {
+            margin-left: auto;                     /* pushes the arrow to the right edge */
+            color: var(--text-pink);
+            transition: transform 0.2s;
+        }
+        details[open] .chevron { transform: rotate(180deg); }
 
 /* Mobile Fix: Ensure they don't wrap even on small screens */
 @media (max-width: 768px) {
@@ -890,10 +909,44 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     font-weight: bold;
 }
 
+body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
+
+.bottom-bar {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    background: #fff;
+    border-top: 1px solid #ddd;
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.bottom-bar a,
+.bottom-bar button {
+    flex: 1;  /* three equal widths */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 0;
+    font: 12px sans-serif;
+    color: #222;
+    text-decoration: none;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.bottom-bar span { font-size: 20px; }
+
+
 /* --- Mobile Responsive Rules --- */
 
 /* This triggers for screens smaller than 768px (most phones) */
 @media (max-width: 768px) {
+    
+
     .app-container {
         flex-direction: column; /* Stack sidebar and main content vertically */
     }

@@ -7,6 +7,22 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     {% block head %}{% endblock %}
 </head>
+
+<nav class="bottom-bar">
+  <button type="button" id="back-button">
+    <span>←</span>Back
+  </button>
+
+  {% if current_user.is_authenticated %}
+  <a href="{{ url_for('user.profile') }}">
+    <span>👤</span>Profile
+  </a>
+  <a href="{{ url_for('shopping_lists.manage_shopping_lists') }}">
+    <span>🛒</span>Lists
+  </a>
+  {% endif %}
+</nav>
+
 <body>
     <header>
         <div class="logo-section" style="min-height: 60px;">
@@ -73,6 +89,19 @@
     </div>
 
 <script src="{{ url_for('static', filename='js/common.js') }}" defer></script>
+    <script>
+  document.getElementById('back-button').addEventListener('click', function () {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.href = '/';  // nothing to go back to
+    }
+  });
+
+  if (window.Capacitor?.isNativePlatform()) {
+  document.querySelector('.bottom-bar').style.display = 'flex';
+}
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
