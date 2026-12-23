@@ -929,7 +929,7 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     display: flex;
     flex-direction: column;
     align-items: center;
-    height: 20px;
+    height: 40px;
     padding-bottom: 5px;
     font: 12px sans-serif;
     color: #222;
