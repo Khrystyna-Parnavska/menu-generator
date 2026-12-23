@@ -918,8 +918,8 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     left: 0;
     right: 0;
     z-index: 1000;
-    background: #fff;
-    border-top: 1px solid #ddd;
+    background: var(--bg-medium);
+    border-top: 1px solid var(--bg-medium);;
     padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -929,7 +929,7 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 6px 0;
+    padding: 0px 0;
     font: 12px sans-serif;
     color: #222;
     text-decoration: none;
@@ -938,7 +938,7 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     cursor: pointer;
 }
 
-.bottom-bar span { font-size: 20px; }
+.bottom-bar span { font-size: 12px; }
 
 
 /* --- Mobile Responsive Rules --- */
@@ -999,7 +999,6 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
         padding: 10px !important;
     }
 
-    /* 2. Fix the Header Card (The part with the image and title) */
     .recipe-header-card {
         flex-direction: column !important; /* Stack image above text */
         gap: 15px !important;
@@ -1007,7 +1006,6 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
         text-align: center !important;
     }
 
-    /* 3. Scale the Recipe Image to fit the phone width */
     .recipe-header-card img {
         max-width: 100% !important;
         width: 180px; /* Smaller image on mobile to save space */
@@ -1016,13 +1014,11 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
         margin: 0 auto;
     }
 
-    /* 4. Fix the Title size for mobile */
     .recipe-header-card h1 {
         font-size: 1.5rem !important; /* Smaller text so it doesn't wrap 5 times */
         margin-top: 10px !important;
     }
 
-    /* 5. Adjust the Time Badges so they don't overflow */
     .recipe-header-card .time-badge {
         flex: 1 1 calc(45% - 10px); /* Forces them into a 2x2 grid on the phone */
         font-size: 0.8rem !important;
@@ -1035,7 +1031,6 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     gap: 15px !important;
     }
 
-    /* Ensure the cards don't have a fixed height on this page */
     .recipe-grid-container .meal-card {
         min-height: auto !important; 
         height: auto !important;
