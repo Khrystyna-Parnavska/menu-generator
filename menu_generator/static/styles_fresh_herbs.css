@@ -4,7 +4,7 @@
     --color-main-hover: #266845;
     --color-accent: #F2A93B;
     --color-accent-hover: #E0962A;
-    --color-bg: #d5f3d4;
+    --color-bg: #dae9da;
     --color-surface: #ebfaee;
     --color-soft: #E8F0E6;
     --color-border: #D5DDD0;
@@ -329,7 +329,7 @@ input[type="date"].custom-input {
 /* Page 1 Specifics */
 .generate-button {
     background-color: var(--color-accent);
-    color: var(--color-text);
+    color: var(--color-text-button);
     border: none;
     padding: 15px 30px;
     border-radius: 25px;
@@ -746,7 +746,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .favorite-btn { 
     background-color: transparent; 
     color: var(--color-text); 
-    border: 1px solid var(--color-main); 
+    border: 1px solid var(--color-accent); 
 }
 
 /* The active state (is a favorite) */
