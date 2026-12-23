@@ -918,8 +918,8 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     left: 0;
     right: 0;
     z-index: 1000;
-    background: var(--accent-purpl);
-    border-top: 1px solid var(--accent-purpl);;
+    background: var(--bright-purple);
+    border-top: 1px solid var(--bright-purple);;
     padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -929,7 +929,7 @@ body { padding-bottom: 70px; }  /* so the bar doesn't cover content */
     display: flex;
     flex-direction: column;
     align-items: center;
-    height: 24px;
+    height: 30px;
     padding: 0;
     font: 12px sans-serif;
     color: #222;
